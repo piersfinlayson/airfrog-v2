@@ -1,0 +1,31 @@
+CONFIG_HTTPD_WS_SUPPORT=y
+CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y
+CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+# GET_FW_INFO's bootloader version.
+CONFIG_BOOTLOADER_PROJECT_VER=1
+# The receive queue of every lwIP UDP socket. The HTTP server's control socket
+# then holds a ping, a TARGET push, the finished jobs, a serial command and a close
+# for each session at once (apps/airfrog/main/server.c). That is 20, rounded
+# up to a power of two.
+CONFIG_LWIP_UDP_RECVMBOX_SIZE=32
+# The sockets in use, rounded up to a power of two.
+# apps/airfrog/CMakeLists.txt sets FD_SETSIZE from it.
+CONFIG_LWIP_MAX_SOCKETS=64
+# Follows CONFIG_LWIP_MAX_SOCKETS. Sessions, HTTP connections and extensions
+# use at most 36 TCP connections.
+CONFIG_LWIP_MAX_ACTIVE_TCP=64
+# An extension's UDP socket holds at most its SO_RCVBUF of datagrams in lwIP
+# (components/extensions/api_net.c). Other sockets don't set it.
+CONFIG_LWIP_SO_RCVBUF=y
+# mbedTLS frees a TLS connection's buffers while it is idle.
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+# Some HTTPS hosts, for example www.google.com, chain to a root that is in
+# the bundle only through a cross-signature.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_CROSS_SIGNED_VERIFY=y
+# The extension task's running time, which the callback time limit counts
+# (components/extensions/runtime.c).
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+# A 32-bit counter wraps every 71.6 minutes, and the slice across the wrap
+# isn't counted.
+CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64=y

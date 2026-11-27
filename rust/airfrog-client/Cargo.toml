@@ -1,0 +1,29 @@
+[package]
+name = "airfrog-client"
+version = "0.1.0"
+description = "Client for the Airfrog WebSocket Protocol"
+keywords = ["airfrog", "swd", "picoboot", "websocket"]
+categories = ["embedded", "hardware-support"]
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+base64 = "0.22"
+getrandom = "0.4"
+hmac = "0.13"
+log = "0.4.33"
+# Finds Airfrogs on the local network.
+mdns-sd = "0.21"
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
+sha2 = "0.11"
+thiserror = "2"
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+[dev-dependencies]
+airfrog-fake = { path = "../airfrog-fake" }
+base64 = "0.22"
+# Signals a thread to interrupt its reads.
+libc = "0.2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

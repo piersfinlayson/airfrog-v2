@@ -1,0 +1,19 @@
+menu "Airfrog recovery"
+
+config AIRFROG_QEMU
+    bool "For testing in QEMU, which reads every GPIO low"
+    default n
+    help
+        The hook doesn't read J1-10, J1-8 or the recovery button, and records
+        AIRFROG_QEMU_REASON on every boot.
+
+config AIRFROG_QEMU_REASON
+    int "The reason the hook records on every boot"
+    depends on AIRFROG_QEMU
+    default 0
+    range 0 2
+    help
+        0 boots as normal. 1 records the pattern acknowledged and boots the
+        factory app. 2 records a recovery boot and boots as normal.
+
+endmenu

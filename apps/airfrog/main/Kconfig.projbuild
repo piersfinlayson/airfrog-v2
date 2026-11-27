@@ -1,0 +1,28 @@
+menu "Airfrog"
+
+config AIRFROG_QEMU_ETHERNET
+    bool "QEMU's Ethernet in place of WiFi"
+    default n
+    select ETH_USE_OPENETH
+    help
+        For testing in QEMU, which doesn't emulate WiFi. Airfrog gets its
+        address over DHCP on QEMU's OpenCores Ethernet.
+
+config AIRFROG_QEMU_TARGET
+    bool "swdhost's simulated RP2350 in place of the target"
+    default n
+    depends on AIRFROG_QEMU_ETHERNET
+    help
+        For testing in QEMU, which doesn't have a target. Airfrog's SWD reaches
+        the simulated RP2350 from swdhost's tests, which starts in its
+        bootloader with erased flash.
+
+config AIRFROG_OTA_CONFIRM_S
+    int "Seconds to wait for OTA_CONFIRM after an update"
+    default 120
+    help
+        New firmware restarts this long after it starts unless OTA_CONFIRM
+        arrives, and the bootloader then returns to the previous firmware. docs/websocket-protocol.md specifies 120.
+        Tests in QEMU shorten it.
+
+endmenu

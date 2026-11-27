@@ -1,0 +1,15 @@
+# Airfrog's Rust crates.
+[workspace]
+members = ["airfrog", "airfrog-cli", "airfrog-client", "airfrog-ext", "airfrog-ext-api", "airfrog-fake", "airfrog-signing-server", "picoboot-airfrog"]
+resolver = "2"
+
+[workspace.package]
+edition = "2024"
+authors = ["Piers Finlayson <piers@piers.rocks>"]
+license = "MIT"
+repository = "https://github.com/piersfinlayson/airfrog-v2"
+
+# Logins in the tests run PBKDF2 with 100,000 iterations, which unoptimised
+# SHA-256 makes take seconds.
+[profile.dev.package.sha2]
+opt-level = 3

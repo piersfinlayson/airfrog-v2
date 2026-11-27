@@ -1,0 +1,23 @@
+# The WASM module of the extension test/qemu_ws.py installs.
+[package]
+name = "qemu-module"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+airfrog-ext-api = { path = "../../rust/airfrog-ext-api" }
+
+[features]
+# The module imports a function Airfrog doesn't have.
+unknown-import = []
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+lto = true
+
+[workspace]

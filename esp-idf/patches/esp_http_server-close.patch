@@ -1,0 +1,49 @@
+diff --git a/components/esp_http_server/src/esp_httpd_priv.h b/components/esp_http_server/src/esp_httpd_priv.h
+index 6eea19c..1598ec9 100644
+--- a/components/esp_http_server/src/esp_httpd_priv.h
++++ b/components/esp_http_server/src/esp_httpd_priv.h
+@@ -81,6 +81,7 @@ struct sock_db {
+     httpd_pending_func_t pending_fn;        /*!< Pending function for this socket */
+     uint64_t lru_counter;                   /*!< LRU Counter indicating when the socket was last used */
+     bool lru_socket;                        /*!< Flag indicating LRU socket */
++    bool close_queued;                      /*!< A close of this session is queued */
+     char pending_data[PARSER_BLOCK_SIZE];   /*!< Buffer for pending data to be received */
+     size_t pending_len;                     /*!< Length of pending data to be received */
+     bool for_async_req;                     /*!< If true, the socket will not be LRU purged */
+diff --git a/components/esp_http_server/src/httpd_sess.c b/components/esp_http_server/src/httpd_sess.c
+index 351c5ed..b27adfa 100644
+--- a/components/esp_http_server/src/httpd_sess.c
++++ b/components/esp_http_server/src/httpd_sess.c
+@@ -140,6 +140,13 @@ static void httpd_sess_close(void *arg)
+         return;
+     }
+ 
++    /* Queued for a session that has since been deleted. The slot may hold
++     * a new session. */
++    if (!sock_db->close_queued) {
++        return;
++    }
++    sock_db->close_queued = false;
++
+     if (!sock_db->lru_counter && !sock_db->lru_socket) {
+         ESP_LOGD(TAG, "Skipping session close for %d as it seems to be a race condition", sock_db->fd);
+         return;
+@@ -480,7 +487,17 @@ esp_err_t httpd_sess_trigger_close_(httpd_handle_t handle, struct sock_db *sessi
+     if (!session) {
+         return ESP_ERR_NOT_FOUND;
+     }
+-    return httpd_queue_work(handle, httpd_sess_close, session);
++    if (session->close_queued) {
++        return ESP_OK;
++    }
++    /* Set first, as the close can run before httpd_queue_work() returns
++     * when called from another task */
++    session->close_queued = true;
++    esp_err_t ret = httpd_queue_work(handle, httpd_sess_close, session);
++    if (ret != ESP_OK) {
++        session->close_queued = false;
++    }
++    return ret;
+ }
+ 
+ esp_err_t httpd_sess_trigger_close(httpd_handle_t handle, int sockfd)

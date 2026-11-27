@@ -1,0 +1,61 @@
+; The serial firmware's UART, 8 PIO cycles a bit: 8 data bits, no parity, 1
+; stop bit. From pico-examples' pio/uart_tx and pio/uart_rx,
+; Copyright (c) 2020 Raspberry Pi (Trading) Ltd., SPDX-License-Identifier:
+; BSD-3-Clause.
+
+.program uart_tx
+.side_set 1 opt
+    pull       side 1 [7]  ; The stop bit, or the line idle
+    set x, 7   side 0 [7]  ; The start bit
+bitloop:
+    out pins, 1
+    jmp x-- bitloop   [6]
+
+.program uart_rx
+start:
+    wait 0 pin 0           ; The start bit
+    set x, 7    [10]       ; Then to the middle of the first data bit
+bitloop:
+    in pins, 1
+    jmp x-- bitloop [6]
+    jmp pin good_stop      ; A stop bit that isn't high is a framing error or
+    wait 1 pin 0           ; a break, and the byte is dropped
+    jmp start
+good_stop:
+    push
+
+% c-sdk {
+#include "hardware/clocks.h"
+
+static inline void uart_tx_program_init(PIO pio, uint sm, uint offset, uint pin) {
+    pio_sm_set_pins_with_mask64(pio, sm, 1ull << pin, 1ull << pin);
+    pio_sm_set_pindirs_with_mask64(pio, sm, 1ull << pin, 1ull << pin);
+    pio_gpio_init(pio, pin);
+    pio_sm_config c = uart_tx_program_get_default_config(offset);
+    sm_config_set_out_shift(&c, true, false, 32);
+    sm_config_set_out_pins(&c, pin, 1);
+    sm_config_set_sideset_pins(&c, pin);
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+
+static inline void uart_rx_program_init(PIO pio, uint sm, uint offset, uint pin) {
+    pio_sm_set_consecutive_pindirs(pio, sm, pin, 1, false);
+    pio_gpio_init(pio, pin);
+    gpio_pull_up(pin);
+    pio_sm_config c = uart_rx_program_get_default_config(offset);
+    sm_config_set_in_pins(&c, pin);
+    sm_config_set_jmp_pin(&c, pin);
+    sm_config_set_in_shift(&c, true, false, 32);
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+
+// 8 PIO cycles a bit.
+static inline void uart_set_baud(PIO pio, uint sm, uint baud) {
+    pio_sm_set_clkdiv(pio, sm, (float)clock_get_hz(clk_sys) / (8.0f * (float)baud));
+    pio_sm_clkdiv_restart(pio, sm);
+}
+%}

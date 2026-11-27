@@ -1,0 +1,12 @@
+{
+  "name": "qemu-import",
+  "display_name": "QEMU import module",
+  "version": "1.0.0",
+  "description": "Imports a function Airfrog doesn't have",
+  "author": "Piers Finlayson",
+  "contact": "https://github.com/piersfinlayson",
+  "source": "https://github.com/piersfinlayson/airfrog-v2",
+  "license": "MIT",
+  "firmware": [],
+  "build_output": "qemu-import.wasm"
+}

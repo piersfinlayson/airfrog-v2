@@ -1,0 +1,18 @@
+[package]
+name = "airfrog"
+version = "0.1.0"
+description = "Airfrog's command line interface"
+keywords = ["airfrog", "swd", "picoboot", "cli"]
+categories = ["command-line-utilities", "embedded", "hardware-support"]
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+exclude = ["CLAUDE.md"]
+
+[dependencies]
+airfrog-cli = { version = "0.1.0", path = "../airfrog-cli" }
+clap = { version = "4.5", features = ["derive"] }
+env_logger = "0.11"
+log = "0.4.33"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

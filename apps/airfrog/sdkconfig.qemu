@@ -1,0 +1,11 @@
+CONFIG_AIRFROG_QEMU_ETHERNET=y
+CONFIG_AIRFROG_QEMU_TARGET=y
+# The simulated target's flash is the 4 MB above Airfrog's partitions
+# (main/target_task.c).
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+# QEMU's timers follow the host's clock, so a busy host can hold off the tick
+# interrupt for longer than the interrupt watchdog allows.
+CONFIG_ESP_INT_WDT=n
+# test/qemu_ota.py waits for the restart after an update that isn't
+# confirmed.
+CONFIG_AIRFROG_OTA_CONFIRM_S=20

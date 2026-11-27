@@ -1,0 +1,176 @@
+diff --git a/core/iwasm/compilation/aot_emit_control.c b/core/iwasm/compilation/aot_emit_control.c
+index 80e3795..ac89487 100644
+--- a/core/iwasm/compilation/aot_emit_control.c
++++ b/core/iwasm/compilation/aot_emit_control.c
+@@ -885,8 +885,9 @@ check_suspend_flags(AOTCompContext *comp_ctx, AOTFuncContext *func_ctx,
+         comp_ctx->comp_data->memories[0].flags & 0x02 ? true : false;
+ 
+     /* Only need to check the suspend flags when memory is shared since
+-       shared memory must be enabled for multi-threading */
+-    if (!is_shared_memory) {
++       shared memory must be enabled for multi-threading, unless
++       termination checks were asked for */
++    if (!is_shared_memory && !comp_ctx->enable_termination_checks) {
+         return true;
+     }
+ 
+@@ -978,7 +979,7 @@ aot_compile_op_br(AOTCompContext *comp_ctx, AOTFuncContext *func_ctx,
+     }
+ 
+     /* Terminate or suspend current thread only when this is a backward jump */
+-    if (comp_ctx->enable_thread_mgr
++    if ((comp_ctx->enable_thread_mgr || comp_ctx->enable_termination_checks)
+         && block_dst->label_type == LABEL_TYPE_LOOP) {
+         if (!check_suspend_flags(comp_ctx, func_ctx, true))
+             return false;
+@@ -1060,7 +1061,7 @@ aot_compile_conditional_br(AOTCompContext *comp_ctx, AOTFuncContext *func_ctx,
+ 
+     /* Terminate or suspend current thread only when this is
+        a backward jump */
+-    if (comp_ctx->enable_thread_mgr
++    if ((comp_ctx->enable_thread_mgr || comp_ctx->enable_termination_checks)
+         && block_dst->label_type == LABEL_TYPE_LOOP) {
+         if (!check_suspend_flags(comp_ctx, func_ctx, true))
+             return false;
+@@ -1266,7 +1267,8 @@ aot_compile_op_br_table(AOTCompContext *comp_ctx, AOTFuncContext *func_ctx,
+             }
+         }
+ 
+-        if (comp_ctx->enable_thread_mgr) {
++        if (comp_ctx->enable_thread_mgr
++            || comp_ctx->enable_termination_checks) {
+             for (i = 0; i <= br_count; i++) {
+                 target_block = get_target_block(func_ctx, br_depths[i]);
+                 if (!target_block)
+@@ -1508,7 +1510,7 @@ commit_gc_and_check_suspend_flags(AOTCompContext *comp_ctx,
+ 
+     /* Terminate or suspend current thread only when this is
+        a backward jump */
+-    if (comp_ctx->enable_thread_mgr
++    if ((comp_ctx->enable_thread_mgr || comp_ctx->enable_termination_checks)
+         && block_dst->label_type == LABEL_TYPE_LOOP) {
+         if (!check_suspend_flags(comp_ctx, func_ctx, true))
+             return false;
+diff --git a/core/iwasm/compilation/aot_emit_function.c b/core/iwasm/compilation/aot_emit_function.c
+index a1bc463..c80d892 100644
+--- a/core/iwasm/compilation/aot_emit_function.c
++++ b/core/iwasm/compilation/aot_emit_function.c
+@@ -1450,7 +1450,7 @@ aot_compile_op_call(AOTCompContext *comp_ctx, AOTFuncContext *func_ctx,
+     }
+ 
+     /* Insert suspend check point */
+-    if (comp_ctx->enable_thread_mgr) {
++    if (comp_ctx->enable_thread_mgr || comp_ctx->enable_termination_checks) {
+         if (!check_suspend_flags(comp_ctx, func_ctx, true))
+             return false;
+     }
+@@ -1860,7 +1860,7 @@ aot_compile_op_call(AOTCompContext *comp_ctx, AOTFuncContext *func_ctx,
+ #endif
+ 
+     /* Insert suspend check point */
+-    if (comp_ctx->enable_thread_mgr) {
++    if (comp_ctx->enable_thread_mgr || comp_ctx->enable_termination_checks) {
+         if (!check_suspend_flags(comp_ctx, func_ctx, false))
+             goto fail;
+     }
+@@ -2151,7 +2151,7 @@ aot_compile_op_call_indirect(AOTCompContext *comp_ctx, AOTFuncContext *func_ctx,
+     }
+ 
+     /* Insert suspend check point */
+-    if (comp_ctx->enable_thread_mgr) {
++    if (comp_ctx->enable_thread_mgr || comp_ctx->enable_termination_checks) {
+         if (!check_suspend_flags(comp_ctx, func_ctx, true))
+             return false;
+     }
+@@ -2728,7 +2728,7 @@ aot_compile_op_call_indirect(AOTCompContext *comp_ctx, AOTFuncContext *func_ctx,
+     }
+ 
+     /* Insert suspend check point */
+-    if (comp_ctx->enable_thread_mgr) {
++    if (comp_ctx->enable_thread_mgr || comp_ctx->enable_termination_checks) {
+         if (!check_suspend_flags(comp_ctx, func_ctx, false))
+             goto fail;
+     }
+@@ -2883,7 +2883,7 @@ aot_compile_op_call_ref(AOTCompContext *comp_ctx, AOTFuncContext *func_ctx,
+     }
+ 
+     /* Insert suspend check point */
+-    if (comp_ctx->enable_thread_mgr) {
++    if (comp_ctx->enable_thread_mgr || comp_ctx->enable_termination_checks) {
+         if (!check_suspend_flags(comp_ctx, func_ctx, true))
+             return false;
+     }
+@@ -3236,7 +3236,7 @@ aot_compile_op_call_ref(AOTCompContext *comp_ctx, AOTFuncContext *func_ctx,
+     }
+ 
+     /* Insert suspend check point */
+-    if (comp_ctx->enable_thread_mgr) {
++    if (comp_ctx->enable_thread_mgr || comp_ctx->enable_termination_checks) {
+         if (!check_suspend_flags(comp_ctx, func_ctx, false))
+             goto fail;
+     }
+diff --git a/core/iwasm/compilation/aot_llvm.c b/core/iwasm/compilation/aot_llvm.c
+index 5190a39..8e00f5f 100644
+--- a/core/iwasm/compilation/aot_llvm.c
++++ b/core/iwasm/compilation/aot_llvm.c
+@@ -2727,6 +2727,9 @@ aot_create_comp_context(const AOTCompData *comp_data, aot_comp_option_t option)
+     if (option->enable_thread_mgr)
+         comp_ctx->enable_thread_mgr = true;
+ 
++    if (option->enable_termination_checks)
++        comp_ctx->enable_termination_checks = true;
++
+     if (option->enable_tail_call)
+         comp_ctx->enable_tail_call = true;
+ 
+diff --git a/core/iwasm/compilation/aot_llvm.h b/core/iwasm/compilation/aot_llvm.h
+index 9f62f66..4734933 100644
+--- a/core/iwasm/compilation/aot_llvm.h
++++ b/core/iwasm/compilation/aot_llvm.h
+@@ -443,6 +443,10 @@ typedef struct AOTCompContext {
+     /* Thread Manager */
+     bool enable_thread_mgr;
+ 
++    /* Check the terminate flag even when memory isn't shared, so that
++       wasm_runtime_terminate can stop a single-threaded instance */
++    bool enable_termination_checks;
++
+     /* Tail Call */
+     bool enable_tail_call;
+ 
+diff --git a/core/iwasm/include/aot_comp_option.h b/core/iwasm/include/aot_comp_option.h
+index 069ceab..0bc54bf 100644
+--- a/core/iwasm/include/aot_comp_option.h
++++ b/core/iwasm/include/aot_comp_option.h
+@@ -63,6 +63,7 @@ typedef struct AOTCompOption {
+     bool is_sgx_platform;
+     bool enable_bulk_memory;
+     bool enable_thread_mgr;
++    bool enable_termination_checks;
+     bool enable_tail_call;
+     bool enable_simd;
+     bool enable_ref_types;
+diff --git a/wamr-compiler/main.c b/wamr-compiler/main.c
+index 62b0dfb..b375e29 100644
+--- a/wamr-compiler/main.c
++++ b/wamr-compiler/main.c
+@@ -160,6 +160,9 @@ print_help()
+     printf("  --disable-bulk-memory     Disable the MVP bulk memory feature\n");
+     printf("  --enable-multi-thread     Enable multi-thread feature, the dependent features bulk-memory and\n");
+     printf("                            thread-mgr will be enabled automatically\n");
++    printf("  --enable-termination-checks\n");
++    printf("                            Check the terminate flag at loop back-edges and calls even when\n");
++    printf("                              memory isn't shared, so wasm_runtime_terminate can stop the module\n");
+     printf("  --enable-tail-call        Enable the post-MVP tail call feature\n");
+     printf("  --disable-simd            Disable the post-MVP 128-bit SIMD feature:\n");
+     printf("                              currently 128-bit SIMD is supported for x86-64 and aarch64 targets,\n");
+@@ -521,6 +524,9 @@ main(int argc, char *argv[])
+             option.enable_bulk_memory = true;
+             option.enable_thread_mgr = true;
+         }
++        else if (!strcmp(argv[0], "--enable-termination-checks")) {
++            option.enable_termination_checks = true;
++        }
+         else if (!strcmp(argv[0], "--enable-tail-call")) {
+             option.enable_tail_call = true;
+         }

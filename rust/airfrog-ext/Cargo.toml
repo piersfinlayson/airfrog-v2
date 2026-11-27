@@ -1,0 +1,31 @@
+[package]
+name = "airfrog-ext"
+version = "0.1.0"
+description = "Packages and publishes Airfrog extensions"
+keywords = ["airfrog", "extension"]
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+exclude = ["CLAUDE.md"]
+
+[dependencies]
+airfrog-ext-api = { path = "../airfrog-ext-api" }
+clap = { version = "4", features = ["derive", "env"] }
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+# preserve_order keeps the extension metadata's fields in their order in the
+# signed list.
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+tempfile = "3"
+toml = "1"
+url = "2"
+wasmparser = { version = "0.245", default-features = false, features = ["std"] }
+zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[build-dependencies]
+toml = "1"
+
+[dev-dependencies]
+wasm-encoder = { version = "0.245", default-features = false, features = ["std"] }

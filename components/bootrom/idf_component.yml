@@ -1,0 +1,5 @@
+dependencies:
+  swdhost:
+    path: ../../../swdhost
+    # bootrom.h includes swdhost.h.
+    require: public

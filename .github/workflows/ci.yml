@@ -1,0 +1,180 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # ci/install-esp-idf.sh sets ESP-IDF up here.
+  INSTALL_DIR: /home/runner/espressif
+
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [rust-lint, rust-tests, rust-docs]
+    name: ${{ matrix.check }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: airfrog-v2
+      - uses: actions/checkout@v7
+        with:
+          repository: piersfinlayson/airfrog-site
+          path: airfrog-site
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: airfrog-v2/rust
+
+      - name: Run
+        run: airfrog-v2/ci/${{ matrix.check }}.sh
+
+  host-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: airfrog-v2
+      - uses: actions/checkout@v7
+        with:
+          repository: piersfinlayson/airfrog-site
+          path: airfrog-site
+      - uses: actions/checkout@v7
+        with:
+          repository: piersfinlayson/swdhost
+          ref: v0.1.0
+          path: swdhost
+
+      - name: Cache airfrog-site's tools
+        uses: actions/cache@v6
+        with:
+          path: airfrog-site/build
+          key: site-python-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('airfrog-site/ci/python-version', 'airfrog-site/ci/install-python.sh') }}
+
+      - name: Run the host tests
+        run: airfrog-v2/ci/test.sh
+
+  firmware:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [mini, pro]
+    name: firmware (${{ matrix.model }})
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: airfrog-v2
+      - uses: actions/checkout@v7
+        with:
+          repository: piersfinlayson/airfrog-site
+          path: airfrog-site
+      - uses: actions/checkout@v7
+        with:
+          repository: piersfinlayson/swdhost
+          ref: v0.1.0
+          path: swdhost
+
+      - name: Cache ESP-IDF
+        uses: actions/cache@v6
+        with:
+          path: ~/espressif
+          key: esp-idf-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('airfrog-v2/ci/esp-idf-version', 'airfrog-v2/ci/python-version', 'airfrog-v2/ci/esp-idf-python.lock', 'airfrog-v2/ci/install-esp-idf.sh', 'airfrog-v2/ci/install-python.sh') }}
+
+      - name: Cache WAMR
+        uses: actions/cache@v6
+        with:
+          path: airfrog-v2/build/wamr
+          key: wamr-${{ hashFiles('airfrog-v2/wamr/commit') }}
+
+      - name: Build
+        run: |
+          mkdir -p "${INSTALL_DIR}"
+          airfrog-v2/ci/build.sh ${{ matrix.model }}
+          rm -rf "${INSTALL_DIR}/tools/dist"
+
+  qemu:
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [mini, pro]
+        test: [qemu, test-home-page]
+    name: ${{ matrix.test }} (${{ matrix.model }})
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: airfrog-v2
+      - uses: actions/checkout@v7
+        with:
+          repository: piersfinlayson/airfrog-site
+          path: airfrog-site
+      - uses: actions/checkout@v7
+        with:
+          repository: piersfinlayson/swdhost
+          ref: v0.1.0
+          path: swdhost
+
+      - name: Cache ESP-IDF and QEMU
+        uses: actions/cache@v6
+        with:
+          path: ~/espressif
+          key: esp-idf-qemu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('airfrog-v2/ci/esp-idf-version', 'airfrog-v2/ci/python-version', 'airfrog-v2/ci/esp-idf-python.lock', 'airfrog-v2/ci/install-esp-idf.sh', 'airfrog-v2/ci/install-python.sh') }}
+
+      - name: Cache WAMR
+        uses: actions/cache@v6
+        with:
+          path: airfrog-v2/build/wamr
+          key: wamr-${{ hashFiles('airfrog-v2/wamr/commit') }}
+
+      - name: Install QEMU's libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
+
+      - name: Run
+        run: |
+          mkdir -p "${INSTALL_DIR}"
+          airfrog-v2/ci/${{ matrix.test }}.sh ${{ matrix.model }}
+          rm -rf "${INSTALL_DIR}/tools/dist"
+
+  support-firmware:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: airfrog-v2
+
+      - name: Install the Arm compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi libusb-1.0-0-dev
+
+      - name: Cache pico-sdk and picotool
+        uses: actions/cache@v6
+        with:
+          path: |
+            airfrog-v2/build/pico-sdk
+            airfrog-v2/build/picotool
+          key: pico-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('airfrog-v2/ci/pico-sdk-version') }}
+
+      - name: Build One ROM's firmware and the Pico's
+        working-directory: airfrog-v2
+        env:
+          PICOTOOL_FETCH_FROM_GIT_PATH: ${{ github.workspace }}/airfrog-v2/build/picotool
+        run: |
+          ci/build-onerom.sh
+          ci/build-pico.sh

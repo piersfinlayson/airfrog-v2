@@ -1,0 +1,3 @@
+# For ci/qemu.sh, with sdkconfig.qemu: the hook records a recovery boot on
+# every boot.
+CONFIG_AIRFROG_QEMU_REASON=2

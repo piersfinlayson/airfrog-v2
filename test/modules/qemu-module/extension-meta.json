@@ -1,0 +1,12 @@
+{
+  "name": "qemu-module",
+  "display_name": "QEMU module",
+  "version": "1.0.0",
+  "description": "Calls the WASM API for test/qemu_ws.py",
+  "author": "Piers Finlayson",
+  "contact": "https://github.com/piersfinlayson",
+  "source": "https://github.com/piersfinlayson/airfrog-v2",
+  "license": "MIT",
+  "firmware": [],
+  "build_output": "qemu-module.wasm"
+}

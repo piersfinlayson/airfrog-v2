@@ -1,0 +1,5 @@
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+# The released partition table, with the factory partition.
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../partitions.csv"
+# GET_FW_INFO's bootloader version.
+CONFIG_BOOTLOADER_PROJECT_VER=2

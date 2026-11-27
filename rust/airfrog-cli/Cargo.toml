@@ -1,0 +1,54 @@
+[package]
+name = "airfrog-cli"
+version = "0.1.0"
+description = "The library that runs the Airfrog CLI's commands"
+keywords = ["airfrog", "swd", "picoboot", "cli"]
+categories = ["embedded", "hardware-support"]
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+exclude = ["CLAUDE.md"]
+
+[lib]
+name = "airfrog_cli"
+
+[features]
+# The recovery commands and their One ROM interface, which only onerom-cli
+# uses.  The airfrog crate's binary is built without it.
+recovery = ["dep:onerom-config"]
+
+[dependencies]
+airfrog-client = { version = "0.1.0", path = "../airfrog-client" }
+picoboot-airfrog = { version = "0.1.0", path = "../picoboot-airfrog" }
+picoboot = { version = "0.4.0", default-features = false }
+picoboot-nusb = "0.1.0"
+onerom-config = { version = "0.7.2", optional = true }
+
+base64 = "0.22"
+clap = { version = "4.5", features = ["derive"] }
+crossterm = "0.29"
+ed25519-dalek = { version = "3", default-features = false }
+flate2 = "1"
+hex = "0.4"
+log = "0.4.33"
+md-5 = "0.11"
+reqwest = { version = "0.12", default-features = false, features = ["charset", "rustls-tls", "rustls-tls-native-roots"] }
+semver = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serialport = { version = "4.9", default-features = false }
+sha2 = "0.11"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
+url = "2.5"
+zip = { version = "8.2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+airfrog-fake = { path = "../airfrog-fake" }
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
+tempfile = "3"
+tokio = { version = "1", features = ["test-util"] }

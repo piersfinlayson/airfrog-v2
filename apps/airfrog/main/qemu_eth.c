@@ -1,0 +1,30 @@
+// Copyright (C) 2026 Piers Finlayson <piers@piers.rocks>
+//
+// MIT License
+
+#include "qemu_eth.h"
+
+#include "esp_eth.h"
+#include "esp_eth_mac_openeth.h"
+#include "esp_netif.h"
+
+esp_err_t qemu_eth_start(void) {
+    eth_mac_config_t mac_cfg = ETH_MAC_DEFAULT_CONFIG();
+    eth_phy_config_t phy_cfg = ETH_PHY_DEFAULT_CONFIG();
+    phy_cfg.autonego_timeout_ms = 100;
+    esp_eth_mac_t *mac = esp_eth_mac_new_openeth(&mac_cfg);
+    esp_eth_phy_t *phy = esp_eth_phy_new_generic(&phy_cfg);
+    esp_eth_config_t cfg = ETH_DEFAULT_CONFIG(mac, phy);
+    esp_eth_handle_t eth;
+    esp_err_t err = esp_eth_driver_install(&cfg, &eth);
+    if (err != ESP_OK) {
+        return err;
+    }
+    esp_netif_config_t netif_cfg = ESP_NETIF_DEFAULT_ETH();
+    esp_netif_t *netif = esp_netif_new(&netif_cfg);
+    err = esp_netif_attach(netif, esp_eth_new_netif_glue(eth));
+    if (err != ESP_OK) {
+        return err;
+    }
+    return esp_eth_start(eth);
+}

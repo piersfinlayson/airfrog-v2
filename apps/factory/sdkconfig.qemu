@@ -1,0 +1,4 @@
+# For ci/qemu.sh: QEMU reads every GPIO low, so the hook reads none.
+CONFIG_AIRFROG_QEMU=y
+# QEMU's flash, as apps/airfrog/sdkconfig.qemu sets it.
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y

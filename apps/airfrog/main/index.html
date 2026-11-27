@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title></title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<style>
+@BASE_CSS@
+</style>
+</head>
+<body>
+<p id="loading" role="status"></p>
+<script>
+// The page's texts, from airfrog-site's schema.toml.
+const TEXT = @PAGE_TEXTS@;
+document.title = TEXT.TITLE;
+document.getElementById("loading").textContent = TEXT.LOADING;
+</script>
+<script>
+@NOBLE_JS@
+</script>
+<script>
+"use strict";
+// Airfrog's home page. It fetches the Airfrog manifest, which a release key
+// signs, then the UI manifest at the address it contains, and verifies each. It fetches and checks every
+// file the UI manifest lists and starts Airfrog's full user interface, which
+// loads the other manifests itself. On any failure it provides Airfrog's
+// setup, which is Airfrog's internal JS setup module at /setup.js.
+//
+// Over the access point, in every AP mode, it provides only Airfrog's setup
+// and downloads nothing from the internet.
+
+// Whether Airfrog served this page over the access point.
+const ACCESS_POINT = /*ACCESS_POINT*/false;
+
+const text = new TextDecoder();
+
+function hex(b) {
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+const HOME_PAGE = 1;
+const MANIFEST_URL = "@AIRFROG_MANIFEST_URL@";
+// The release keys in hex, the release key first.
+const RELEASE_KEYS = @AIRFROG_KEYS_JS@;
+
+// message is for the user. detail, if any, is logged to the console. tab is
+// the tab Airfrog's setup opens on.
+class LoadError extends Error {
+  constructor(message, detail, tab) {
+    super(message);
+    this.tab = tab || null;
+    if (detail) console.warn("Airfrog's home page: " + detail);
+  }
+}
+
+function fromHex(s) {
+  return new Uint8Array(s.match(/../g).map((b) => parseInt(b, 16)));
+}
+
+// Fails when nothing is received for DOWNLOAD_TIMEOUT_MS.
+async function download(url, options) {
+  const abort = new AbortController();
+  let timedOut = false;
+  let timer = null;
+  const received = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      timedOut = true;
+      abort.abort();
+    }, TEXT.DOWNLOAD_TIMEOUT_MS);
+  };
+  const chunks = [];
+  try {
+    received();
+    const r = await fetch(url, { ...options, signal: abort.signal });
+    if (!r.ok) {
+      throw new LoadError(TEXT.DOWNLOAD_HTTP(r.status), url);
+    }
+    const reader = r.body.getReader();
+    for (;;) {
+      received();
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      chunks.push(value);
+    }
+  } catch (err) {
+    if (err instanceof LoadError) {
+      throw err;
+    }
+    throw new LoadError(timedOut ? TEXT.DOWNLOAD_TIMED_OUT : TEXT.DOWNLOAD_FAILED, "Fetch failed: " + url);
+  } finally {
+    clearTimeout(timer);
+  }
+  return new Uint8Array(await new Blob(chunks).arrayBuffer());
+}
+
+// The firmware manifest's failures, as airfrog.org/commissioning words them.
+const RELEASE_LIST = {
+  signature: TEXT.RELEASE_LIST_SIGNATURE,
+  invalid: TEXT.RELEASE_LIST_INVALID,
+};
+const UI_MANIFEST = {
+  signature: TEXT.MANIFEST_SIGNATURE,
+  invalid: TEXT.MANIFEST_INVALID,
+};
+
+// Whether minisig, a minisign signature file, is a legacy Ed25519 signature
+// of body by one of keys, the key whose first 8 bytes are its key ID. The
+// signature is the file's second line.
+function signedBy(minisig, body, keys) {
+  let signature = null;
+  try {
+    const line = text.decode(minisig).split("\n")[1];
+    signature = Uint8Array.from(atob(line.trim()), (c) => c.charCodeAt(0));
+  } catch (err) {
+    return false;
+  }
+  if (signature.length !== 74 || signature[0] !== 0x45 || signature[1] !== 0x64) {
+    return false;
+  }
+  const keyId = hex(signature.subarray(2, 10));
+  const key = keys.find((k) => k.startsWith(keyId));
+  return key !== undefined && noble.verify(signature.subarray(10), body, fromHex(key));
+}
+
+// Whether e is an Airfrog manifest's entry for another manifest: its address,
+// and the key that signs it. Without a key the address is https.
+function manifestEntry(e) {
+  return typeof e === "object" && e !== null && typeof e.url === "string" && e.url !== "" &&
+         (e.key === undefined ? e.url.startsWith("https://") : /^[0-9a-f]{64}$/.test(e.key));
+}
+
+// Whether every field of an Airfrog or UI manifest is present. Airfrog's
+// internal JS setup module checks the firmware manifest's releases.
+function complete(m, type) {
+  const isText = (v) => typeof v === "string" && v !== "";
+  if (!Number.isInteger(m.version)) {
+    return false;
+  }
+  if (type === "airfrog") {
+    return [m.ui_manifest, m.firmware_manifest, m.support_firmware_manifest, m.cli_manifest,
+            m.extensions_manifest].every(manifestEntry) &&
+           isText(m.js_library) && m.js_library.endsWith("/") &&
+           Array.isArray(m.full_access_websites) && m.full_access_websites.every(isText);
+  }
+  if (type === "ui") {
+    return isText(m.ui_version) && Number.isInteger(m.min_home_page) && isText(m.entry) &&
+           typeof m.files === "object" && m.files !== null &&
+           Object.values(m.files).every((f) => Number.isInteger(f?.size) && /^[0-9a-f]{64}$/.test(f?.sha256));
+  }
+  return true;
+}
+
+// Fetches the manifest of type at url and, with keys, its signature file,
+// url.minisig, and verifies them. Without keys the address is https.
+async function manifestAt(url, type, keys) {
+  const words = type === "firmware" ? RELEASE_LIST : UI_MANIFEST;
+  const fresh = "?t=" + Date.now();
+  const [body, minisig] = await Promise.all([
+    download(url + fresh, { cache: "no-store" }),
+    keys ? download(url + ".minisig" + fresh, { cache: "no-store" }) : null]);
+  if (keys && !signedBy(minisig, body, keys)) {
+    throw new LoadError(words.signature, url);
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(text.decode(body));
+  } catch (err) {
+    throw new LoadError(words.invalid, url + ": " + err.message);
+  }
+  if (manifest?.type !== type) {
+    throw new LoadError(words.invalid, url + " isn't a " + type + " manifest");
+  }
+  if (!complete(manifest, type)) {
+    throw new LoadError(words.invalid, url + " is missing a field");
+  }
+  return manifest;
+}
+
+// The manifest an Airfrog manifest's entry e is for.
+function manifestOf(e, type) {
+  return manifestAt(e.url, type, e.key === undefined ? null : [e.key]);
+}
+
+// The firmware manifest, from which Airfrog's setup displays a release, and
+// why it isn't there.
+const releases = { firmware: null, firmwareError: null };
+
+// The firmware manifest, loaded on first use and again after a failure, for
+// Airfrog's setup to check a chosen firmware file against.
+let firmwareLoad = null;
+function loadFirmware() {
+  if (releases.firmware) {
+    return Promise.resolve(releases.firmware);
+  }
+  firmwareLoad ??= manifestAt(MANIFEST_URL, "airfrog", RELEASE_KEYS)
+    .then((airfrog) => manifestOf(airfrog.firmware_manifest, "firmware"))
+    .catch((err) => {
+      firmwareLoad = null;
+      throw err;
+    });
+  return firmwareLoad;
+}
+
+async function loadUi() {
+  const airfrog = await manifestAt(MANIFEST_URL, "airfrog", RELEASE_KEYS);
+  const manifest = await manifestOf(airfrog.ui_manifest, "ui");
+  if (manifest.min_home_page > HOME_PAGE) {
+    throw new LoadError(TEXT.NEWER_FIRMWARE, null, "system");
+  }
+  const files = new Map();
+  for (const [url, f] of Object.entries(manifest.files)) {
+    const data = await download(url);
+    if (data.length !== f.size || hex(noble.sha256(data)) !== f.sha256) {
+      throw new LoadError(TEXT.DOWNLOAD_CORRUPT, url + " doesn't match the UI manifest");
+    }
+    files.set(url, data);
+  }
+  const entry = files.get(manifest.entry);
+  if (!entry) {
+    throw new LoadError(TEXT.INCOMPLETE, "the UI manifest doesn't list its entry");
+  }
+  // A Blob URL has the page's origin, so the WebSocket passes Airfrog's
+  // Origin check.
+  try {
+    const ui = await import(URL.createObjectURL(new Blob([entry], { type: "text/javascript" })));
+    await ui.start({});
+  } catch (err) {
+    // A failure the full user interface words for users has a tab.
+    throw err.tab ? err : new LoadError(TEXT.START_FAILED, err.message);
+  }
+}
+
+// In a bridge window the page displays text and posts close to the page that
+// opened it. Returns whether this is a bridge window.
+function bridgeEnded(text, close) {
+  const match = /^#bridge=(.+)$/.exec(location.hash);
+  if (!match) {
+    return false;
+  }
+  const loading = document.getElementById("loading");
+  loading.textContent = text;
+  loading.className = "bad";
+  try {
+    window.opener?.postMessage({ airfrogBridge: { close } }, decodeURIComponent(match[1]));
+  } catch (err) {
+    // The page's window is closed or the origin is invalid.
+  }
+  return true;
+}
+
+// In a bridge window the reason is posted to the page that opened it.
+function bridgeFailed(reason) {
+  const message = TEXT.BRIDGE_NOT_LOADED(reason);
+  return bridgeEnded(message, { code: "CLOSED", detail: null, message });
+}
+
+// Airfrog's setup, with why the full user interface didn't load.
+async function setup(reason, tab) {
+  if (reason !== null && bridgeFailed(reason)) {
+    return;
+  }
+  // Airfrog's setup displays the latest release only when newer firmware is
+  // required.
+  if (tab === "system" && !releases.firmware) {
+    try {
+      releases.firmware = await loadFirmware();
+    } catch (err) {
+      releases.firmwareError = err.message;
+    }
+  }
+  try {
+    const module = await import("/setup.js");
+    module.localPage({ reason, tab, ...(tab === "system" ? releases : {}), loadFirmware,
+                       model: { value: @AF_MODEL@, name: "@AF_MODEL_NAME@" } });
+  } catch (err) {
+    const loading = document.getElementById("loading");
+    loading.textContent = TEXT.UI_FAILED;
+    loading.className = "bad";
+    console.warn("Airfrog's setup: " + err.message);
+  }
+}
+
+// Over the access point a bridge window posts ACCESS_POINT to its opener,
+// which words it. Otherwise the page provides Airfrog's setup, which displays
+// the access point's notice from HELLO's interface.
+if (ACCESS_POINT) {
+  if (!bridgeEnded(TEXT.ACCESS_POINT, { code: "ACCESS_POINT", detail: null })) {
+    setup(null, null);
+  }
+} else if (location.hash === "#local") {
+  setup(null, null);
+} else {
+  loadUi().catch((err) => setup(err.message, err.tab));
+}
+</script>
+</body>
+</html>

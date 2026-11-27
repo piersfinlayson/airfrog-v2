@@ -1,0 +1,9 @@
+[package]
+name = "airfrog-ext-api"
+version = "0.1.0"
+description = "Airfrog Extension WASM API"
+keywords = ["airfrog", "extension", "wasm"]
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true

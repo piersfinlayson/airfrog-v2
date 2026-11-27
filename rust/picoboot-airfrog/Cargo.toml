@@ -1,0 +1,20 @@
+[package]
+name = "picoboot-airfrog"
+version = "0.1.0"
+description = "Airfrog transport for picoboot"
+keywords = ["airfrog", "picoboot", "rp2350", "rp2040"]
+categories = ["embedded", "hardware-support"]
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+airfrog-client = { version = "0.1.0", path = "../airfrog-client" }
+log = "0.4.33"
+picoboot = { version = "0.4.0", default-features = false }
+thiserror = "2"
+
+[dev-dependencies]
+airfrog-fake = { path = "../airfrog-fake" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

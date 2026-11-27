@@ -1,0 +1,12 @@
+{
+  "name": "{{name}}",
+  "display_name": "{{display_name}}",
+  "version": "0.1.0",
+  "description": "Logs each event",
+  "author": "Your Name",
+  "contact": "you@example.com",
+  "source": "https://example.com/{{name}}",
+  "license": "MIT",
+  "firmware": [],
+  "build_output": "{{build_output}}"
+}

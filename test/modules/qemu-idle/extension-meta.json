@@ -1,0 +1,12 @@
+{
+  "name": "qemu-idle",
+  "display_name": "QEMU idle module",
+  "version": "1.0.0",
+  "description": "Registers nothing, so Airfrog stops it",
+  "author": "Piers Finlayson",
+  "contact": "https://github.com/piersfinlayson",
+  "source": "https://github.com/piersfinlayson/airfrog-v2",
+  "license": "MIT",
+  "firmware": [],
+  "build_output": "qemu-idle.wasm"
+}
