@@ -28,7 +28,7 @@ SWDHOST="${SWDHOST:-${ROOT}/../swdhost}"
 OUT="${OUT:-${ROOT}/build/test}"
 mkdir -p "${OUT}"
 
-FLAGS=(-std=c11 -O1 -g -Wall -Wextra -Werror -pedantic
+FLAGS=(-std=c11 -D_POSIX_C_SOURCE=200809L -O1 -g -Wall -Wextra -Werror -pedantic
     -fsanitize=address,undefined -fno-sanitize-recover=all)
 SWD=(-I"${SWDHOST}/include" -I"${SWDHOST}/src" -I"${SWDHOST}/test"
     "${SWDHOST}"/src/*.c "${SWDHOST}"/test/sim.c)

@@ -399,7 +399,7 @@ def restart_tests(serial):
     check(error_of(t, p) == RESTARTING, "CLAIM while a graceful RESTART waits is RESTARTING")
     t, p = b.command(OTA_BEGIN, ota_begin_fields(APP))
     check(error_of(t, p) == RESTARTING, "OTA_BEGIN while a graceful RESTART waits is RESTARTING")
-    t, p = b.command(EXT_BEGIN, ext_begin_fields(100))
+    t, p = b.command(EXT_BEGIN, ext_begin_fields(100, data=bytes(100)))
     check(error_of(t, p) == RESTARTING, "EXT_BEGIN while a graceful RESTART waits is RESTARTING")
     check(not serial.seen("Loaded app", start, 2), "a graceful RESTART waits while the claim is held")
     t0 = time.time()
