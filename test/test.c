@@ -149,7 +149,9 @@ static size_t client_msg(client_t *c, uint8_t *msg, uint16_t type,
     memset(msg, 0, 48);
     af_put16(msg, type);
     put64(msg + 8, ++c->tx);
-    memcpy(msg + 48, payload, len);
+    if (len > 0) {
+        memcpy(msg + 48, payload, len);
+    }
     if (c->signing) {
         mac(c->s, 0, msg, 48 + len, msg + 16);
     }
@@ -2854,7 +2856,9 @@ static void serial_line_header(char *out, uint16_t type, uint16_t flags,
     af_put16(msg + AF_TYPE_OFFSET, type);
     af_put16(msg + AF_FLAGS_OFFSET, flags);
     memset(msg + AF_COUNTER_OFFSET, fill, AF_HEADER_LEN - AF_COUNTER_OFFSET);
-    memcpy(msg + AF_HEADER_LEN, p, len);
+    if (len > 0) {
+        memcpy(msg + AF_HEADER_LEN, p, len);
+    }
     strcpy(out, AF_SERIAL_PREFIX);
     size_t n = strlen(out) +
                af_base64_encode(msg, AF_HEADER_LEN + len, out + strlen(out));

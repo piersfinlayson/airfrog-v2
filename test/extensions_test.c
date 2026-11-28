@@ -1806,7 +1806,9 @@ static af_request_t claim_send(af_core_t *c, af_conn_t *conn, uint16_t type,
     for (int i = 0; i < 8; i++) {
         claim_msg[AF_COUNTER_OFFSET + i] = (uint8_t)(counter >> (8 * i));
     }
-    memcpy(claim_msg + AF_HEADER_LEN, p, len);
+    if (len > 0) {
+        memcpy(claim_msg + AF_HEADER_LEN, p, len);
+    }
     af_request_t req;
     af_receive(c, conn, AF_INTERFACE_STATION, claim_msg, AF_HEADER_LEN + len, now, &req);
     uint8_t out[AF_HEADER_LEN + AF_REPLY_MAX];

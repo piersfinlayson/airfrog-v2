@@ -12,7 +12,7 @@ Usage: qemu_home_page.py <port> <chrome> <airfrog.bin> <model key>
 
 port is the host port QEMU forwards to Airfrog's port 80, chrome Chrome's
 executable and airfrog.bin the firmware the firmware manifest's release
-contains.
+contains, in the release directory of its build.
 """
 
 import base64
@@ -20,6 +20,7 @@ import hashlib
 import http.server
 import json
 import os
+import re
 import shutil
 import socket
 import struct
@@ -41,6 +42,22 @@ PORT = int(sys.argv[1])
 CHROME = sys.argv[2]
 IMAGE = open(sys.argv[3], "rb").read()
 MODEL_KEY = sys.argv[4]
+
+
+def build_commit():
+    """The commit the firmware was built at, from its build's AIRFROG_COMMIT,
+    or "" when the build doesn't have one."""
+    build = os.path.dirname(os.path.dirname(os.path.abspath(sys.argv[3])))
+    with open(os.path.join(build, "compile_commands.json")) as f:
+        entries = json.load(f)
+    command = next(e["command"] for e in entries if e["file"].endswith("main/server.c"))
+    return re.search(r'AIRFROG_COMMIT=\\"([^\\]*)\\"', command).group(1)
+
+
+COMMIT = build_commit()
+# The version in the image's app description, after the image header and the
+# first segment header.
+VERSION = IMAGE[48:80].split(b"\0")[0].decode()
 MANIFEST_PORT = int(os.environ.get("MANIFEST_PORT", "18190"))
 BASE = f"http://127.0.0.1:{MANIFEST_PORT}"
 # The firmware manifest's release: IMAGE as a signed file, signed with the
@@ -504,7 +521,8 @@ def main():
         cdp.eval("window.beforeUpdate = true; document.getElementById('firmware-offer').click()")
         msg = cdp.wait("(e => e && /Updated|failed|not confirmed/.test(e.textContent) && e.textContent)"
                        "(document.getElementById('firmware-msg'))", 180)
-        check(msg == "Updated to firmware v0.2.0.", f"the page updates the firmware and confirms it: {msg}")
+        running = f"v{VERSION} ({COMMIT})" if COMMIT else f"v{VERSION}"
+        check(msg == f"Updated to firmware {running}.", f"the page updates the firmware and confirms it: {msg}")
         check(cdp.eval("window.beforeUpdate === undefined"),
               "the page reloads once the update is confirmed, and then displays the result")
         check("/firmware/airfrog.bin" in requested, "the firmware came from the firmware manifest's URL")

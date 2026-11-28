@@ -254,7 +254,9 @@ static af_job_t run(uint16_t service, uint16_t op, const uint8_t *fields,
                     size_t len) {
     af_put16(req, service);
     af_put16(req + 2, op);
-    memcpy(req + 4, fields, len);
+    if (len > 0) {
+        memcpy(req + 4, fields, len);
+    }
     af_job_t job = {
         .type = AF_MSG_TARGET_CMD,
         .req = req,
@@ -1136,7 +1138,7 @@ static void test_picoboot_rp2350(void) {
     job = run(AF_SVC_PICOBOOT_RP2350_SWD, AF_OP_PICOBOOT_RP2350_SWD_COMMAND, f, n);
     CHECK(job.error == 0 && af_get32(reply + 4) == 0);
     CHECK(changes == before + 1 && t.identifying);
-    CHECK(af_target_poll(&t, 5000) == 50 + af_boot_window_auto());
+    CHECK(af_target_poll(&t, 5000) == 50u + af_boot_window_auto());
     settle();
     CHECK(!t.identifying && sim.boot == SIM_BOOT_BOOTSEL);
 
@@ -1288,7 +1290,7 @@ static void test_picoboot_oricp(void) {
     n = pb_fields(f, 0, PB_REBOOT2, 16, 0, 0, 30);
     job = run(AF_SVC_PICOBOOT_ORICP, AF_OP_PICOBOOT_ORICP_COMMAND, f, n);
     CHECK(job.error == 0 && t.identifying);
-    CHECK(af_target_poll(&t, 5000) == 30 + af_boot_window_auto());
+    CHECK(af_target_poll(&t, 5000) == 30u + af_boot_window_auto());
     settle();
     CHECK(t.found.protocol);
 

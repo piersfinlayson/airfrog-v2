@@ -21,6 +21,13 @@
 // An RBCP frame is at least its GROUP and CMD bytes.
 #define RBCP_FRAME_MIN 2u
 
+// memcpy's pointers must be valid even when n is 0.
+static void copy(void *dst, const void *src, size_t n) {
+    if (n > 0) {
+        memcpy(dst, src, n);
+    }
+}
+
 uint16_t af_get16(const uint8_t *p) {
     return (uint16_t)(p[0] | p[1] << 8);
 }
@@ -133,7 +140,7 @@ void af_hello_payload(const af_core_t *core, const uint8_t *ns,
     af_put16(p + AF_HELLO_INTERFACE_OFFSET, (uint16_t)interface);
     af_put16(p + AF_HELLO_KEY_COUNT_OFFSET, (uint16_t)core->key_count);
     size_t keys = core->key_count * AF_RELEASE_KEY_LEN;
-    memcpy(p + AF_HELLO_HEAD, core->keys, keys);
+    copy(p + AF_HELLO_HEAD, core->keys, keys);
     af_put_text(p + AF_HELLO_HEAD + keys, core->manifest_url);
 }
 
@@ -166,7 +173,7 @@ size_t af_error_payload(uint8_t *buf, af_err_t code, const char *extension) {
     }
     size_t n = extension ? strnlen(extension, AF_EXT_NAME_MAX) : 0;
     af_put16(buf + AF_BUSY_HEAD, (uint16_t)n);
-    memcpy(buf + AF_BUSY_HEAD + 2, extension, n);
+    copy(buf + AF_BUSY_HEAD + 2, extension, n);
     return AF_BUSY_HEAD + 2 + n;
 }
 
@@ -183,7 +190,7 @@ static void reply_with(af_request_t *req, uint16_t type, const void *payload,
                        size_t len) {
     req->action = AF_ACT_REPLY;
     req->reply_type = type;
-    memcpy(req->reply, payload, len);
+    copy(req->reply, payload, len);
     req->reply_len = len;
 }
 

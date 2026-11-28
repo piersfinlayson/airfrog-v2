@@ -24,6 +24,9 @@ fn open(host: &str) -> WebSocket<std::net::TcpStream> {
         .headers_mut()
         .insert("Sec-WebSocket-Protocol", awp::SUBPROTOCOL.parse().unwrap());
     let stream = std::net::TcpStream::connect(host).unwrap();
+    // Nagle's algorithm holds a request until the one before is acknowledged,
+    // which can be after the fake's 30 ms wait for a request after RELEASE.
+    stream.set_nodelay(true).unwrap();
     let (mut ws, _) = tungstenite::client(request, stream).unwrap();
     // HELLO and TARGET.
     ws.read().unwrap();

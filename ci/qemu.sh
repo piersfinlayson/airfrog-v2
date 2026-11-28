@@ -223,7 +223,9 @@ for i in range(2, len(sys.argv), 2):
                     0x10000 -
                 ;;
         esac
-        "${qemu}" ${reboot[@]+"${reboot[@]}"} "${qemu_args[@]}" &
+        # QEMU starts the firmware once test/qemu_recovery.py connects to its
+        # serial port, so the test reads the bootloader's output.
+        "${qemu}" ${reboot[@]+"${reboot[@]}"} "${qemu_args[@]/wait=off/wait=on}" &
         qemu_pid=$!
         echo "Testing ${model}'s recovery: ${recovery_case}" >&2
         if ! "${python_bin}/python3" -I -u "${ROOT}/test/qemu_recovery.py" "${PORT}" \

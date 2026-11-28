@@ -27,6 +27,8 @@ signature by key NAME, as OTA_BEGIN and EXT_BEGIN contain it, in hex.
 The certificates are EC P-256 and valid for 100 years.
 """
 
+import base64
+import hashlib
 import os
 import shutil
 import subprocess
@@ -116,16 +118,56 @@ def release_keys(out=KEYS):
     return ",".join(public(name, out).hex() for name in ("release", "backup"))
 
 
+# Ed25519 signing as RFC 8032 specifies it. OpenSSL 3.0's openssl pkeyutl
+# fails to sign empty data.
+P = 2**255 - 19
+L = 2**252 + 27742317777372353535851937790883648493
+D = -121665 * pow(121666, -1, P) % P
+GX = 15112221349535400772501151409588531511454012693041857206046113283949847762202
+GY = 4 * pow(5, -1, P) % P
+G = (GX, GY, 1, GX * GY % P)
+
+
+def point_add(a, b):
+    """The sum of two points in extended coordinates."""
+    x1, y1, z1, t1 = a
+    x2, y2, z2, t2 = b
+    e = (y1 + x1) * (y2 + x2) - (y1 - x1) * (y2 - x2)
+    f = 2 * z1 * z2 - 2 * t1 * t2 * D
+    g = 2 * z1 * z2 + 2 * t1 * t2 * D
+    h = (y1 + x1) * (y2 + x2) + (y1 - x1) * (y2 - x2)
+    return (e * f % P, g * h % P, f * g % P, e * h % P)
+
+
+def point_mul(n, p):
+    q = (0, 1, 1, 0)
+    while n:
+        if n & 1:
+            q = point_add(q, p)
+        p = point_add(p, p)
+        n >>= 1
+    return q
+
+
+def point_encode(p):
+    x, y, z, _ = p
+    zi = pow(z, -1, P)
+    x, y = x * zi % P, y * zi % P
+    return (y | (x & 1) << 255).to_bytes(32, "little")
+
+
 def sign(name, data, out=KEYS):
     """Key name's 64-byte Ed25519 signature of data."""
-    with tempfile.NamedTemporaryFile(delete=False) as f:
-        f.write(data)
-    try:
-        return subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey",
-                               os.path.join(ensure(out), "ed25519", name + ".pem"), "-in", f.name],
-                              check=True, capture_output=True).stdout
-    finally:
-        os.unlink(f.name)
+    with open(os.path.join(ensure(out), "ed25519", name + ".pem")) as f:
+        # The PKCS #8 key ends with the 32-byte seed.
+        seed = base64.b64decode("".join(f.read().splitlines()[1:-1]))[-32:]
+    h = hashlib.sha512(seed).digest()
+    a = int.from_bytes(h[:32], "little") & ((1 << 254) - 8) | 1 << 254
+    key = point_encode(point_mul(a, G))
+    r = int.from_bytes(hashlib.sha512(h[32:] + data).digest(), "little") % L
+    r_point = point_encode(point_mul(r, G))
+    k = int.from_bytes(hashlib.sha512(r_point + key + data).digest(), "little") % L
+    return r_point + ((r + k * a) % L).to_bytes(32, "little")
 
 
 def signature(name, data, out=KEYS):
