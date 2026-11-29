@@ -12,7 +12,8 @@
 #                 it, Espressif's LLVM is built in the checkout by WAMR's
 #                 build-scripts/build_llvm.py, which downloads it and requires
 #                 ninja, unless it is already built there.
-#   INSTALL_DIR   where ci/install-python.sh installs Python for
+#   INSTALL_DIR   where ci/install-python.sh installs Python, with
+#                 ci/build-llvm-requirements.txt's packages, for
 #                 build_llvm.py (default: /opt/espressif)
 #
 # The patched tree is build/wamrc/src.
@@ -39,6 +40,7 @@ if [ -z "${WAMR_LLVM:-}" ]; then
             exit 1
         fi
         python="$("${SCRIPT_DIR}/install-python.sh" "${INSTALL_DIR:-/opt/espressif}")/python3"
+        "${python}" -m pip install --quiet --disable-pip-version-check --require-hashes -r "${SCRIPT_DIR}/build-llvm-requirements.txt"
         (cd "${checkout}" && "${python}" build-scripts/build_llvm.py --platform xtensa --arch RISCV)
     fi
 fi
