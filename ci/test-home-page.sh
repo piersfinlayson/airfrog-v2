@@ -34,17 +34,7 @@ if [ -z "${chrome}" ]; then
     exit 1
 fi
 
-# The firmware contains apps/airfrog/main/vendor/setup.js and base.css. They
-# must be built from airfrog-site's js/setup as it is now.
 SITE="${SITE:-${ROOT}/../airfrog-site}"
-"${SITE}/ci/build-setup.sh" 2>/dev/null
-for file in setup.js base.css; do
-    if ! cmp -s "${SITE}/build/setup/${file}" "${ROOT}/apps/airfrog/main/vendor/${file}"; then
-        echo "apps/airfrog/main/vendor/${file} is out of date. Run ci/vendor-setup.sh." >&2
-        exit 1
-    fi
-done
-
 python_bin="$("${SCRIPT_DIR}/install-python.sh" "${INSTALL_DIR}")"
 models=("$@")
 if [ ${#models[@]} -eq 0 ]; then

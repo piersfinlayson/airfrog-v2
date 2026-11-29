@@ -40,7 +40,11 @@
 #
 # QEMU is installed through ESP-IDF's tool installer, at the version ESP-IDF
 # pins. Builds go to OUT/<model>/ (default: build/qemu). QEMU's serial port
-# is TCP port SERIAL_PORT, and its output also goes to OUT/<model>/uart.log.
+# is TCP port SERIAL_PORT. Each run's serial output also goes to its own log
+# in OUT/<model>/: uart.log with --serve, else uart-ws.log, uart-restarted.log,
+# uart-ota.log and uart-recovery-<case>.log. When a test fails, the last 200
+# lines of its run's log are printed. QEMU only logs serial output while
+# something is connected to the serial port.
 #
 # WAMR's source comes from ci/fetch-wamr.sh, which WAMR_SRC is passed to,
 # Monocypher's from ci/fetch-monocypher.sh and the home page's noble.js from
@@ -162,40 +166,60 @@ for i in range(2, len(sys.argv), 2):
     qemu_args=(-M "${target}" -m 4M -nographic
         -drive "file=${build}/flash.bin,if=mtd,format=raw"
         -nic "user,model=open_eth,hostfwd=tcp:127.0.0.1:${PORT}-:80"
-        -chardev "socket,id=serial,host=127.0.0.1,port=${SERIAL_PORT},server=on,wait=off,logfile=${build}/uart.log"
-        -serial chardev:serial -monitor none)
+        -monitor none)
+    # Sets serial_args to QEMU's serial port with its output in log $2. With
+    # $1 on, QEMU waits for a client before it starts the firmware.
+    serial() {
+        serial_args=(-chardev
+            "socket,id=serial,host=127.0.0.1,port=${SERIAL_PORT},server=on,wait=$1,logfile=$2"
+            -serial chardev:serial)
+    }
+    # A test failed. Prints the last 200 lines of its run's log.
+    failed() {
+        status=1
+        echo "Last 200 lines of $1:" >&2
+        tail -n 200 "$1" >&2
+    }
     flash
     if [ "${serve}" = 1 ]; then
-        echo "Airfrog on 127.0.0.1:${PORT}, serial on 127.0.0.1:${SERIAL_PORT}, its log in ${build}/uart.log" >&2
-        exec "${qemu}" "${qemu_args[@]}"
+        log="${build}/uart.log"
+        serial off "${log}"
+        echo "Airfrog on 127.0.0.1:${PORT}, serial on 127.0.0.1:${SERIAL_PORT}, its log in ${log}" >&2
+        exec "${qemu}" "${qemu_args[@]}" "${serial_args[@]}"
     fi
-    "${qemu}" -no-reboot "${qemu_args[@]}" &
+    log="${build}/uart-ws.log"
+    serial off "${log}"
+    "${qemu}" -no-reboot "${qemu_args[@]}" "${serial_args[@]}" &
     qemu_pid=$!
     echo "Testing ${model}" >&2
     if ! "${python_bin}/python3" -I -u "${ROOT}/test/qemu_ws.py" "${PORT}" \
         "${SERIAL_PORT}"; then
-        status=1
+        failed "${log}"
     fi
     kill "${qemu_pid}" 2>/dev/null || true
     wait "${qemu_pid}" 2>/dev/null || true
 
-    "${qemu}" -no-reboot "${qemu_args[@]}" &
+    log="${build}/uart-restarted.log"
+    serial off "${log}"
+    "${qemu}" -no-reboot "${qemu_args[@]}" "${serial_args[@]}" &
     qemu_pid=$!
     echo "Testing ${model} after a restart" >&2
     if ! "${python_bin}/python3" -I -u "${ROOT}/test/qemu_ws.py" "${PORT}" \
         "${SERIAL_PORT}" --restarted; then
-        status=1
+        failed "${log}"
     fi
     kill "${qemu_pid}" 2>/dev/null || true
     wait "${qemu_pid}" 2>/dev/null || true
 
     flash
-    "${qemu}" "${qemu_args[@]}" &
+    log="${build}/uart-ota.log"
+    serial off "${log}"
+    "${qemu}" "${qemu_args[@]}" "${serial_args[@]}" &
     qemu_pid=$!
     echo "Testing ${model}'s serial and update" >&2
     if ! "${python_bin}/python3" -I -u "${ROOT}/test/qemu_ota.py" "${PORT}" "${SERIAL_PORT}" \
         "${build}/release/airfrog-${model}.bin"; then
-        status=1
+        failed "${log}"
     fi
     kill "${qemu_pid}" 2>/dev/null || true
     wait "${qemu_pid}" 2>/dev/null || true
@@ -225,12 +249,14 @@ for i in range(2, len(sys.argv), 2):
         esac
         # QEMU starts the firmware once test/qemu_recovery.py connects to its
         # serial port, so the test reads the bootloader's output.
-        "${qemu}" ${reboot[@]+"${reboot[@]}"} "${qemu_args[@]/wait=off/wait=on}" &
+        log="${build}/uart-recovery-${recovery_case}.log"
+        serial on "${log}"
+        "${qemu}" ${reboot[@]+"${reboot[@]}"} "${qemu_args[@]}" "${serial_args[@]}" &
         qemu_pid=$!
         echo "Testing ${model}'s recovery: ${recovery_case}" >&2
         if ! "${python_bin}/python3" -I -u "${ROOT}/test/qemu_recovery.py" "${PORT}" \
             "${SERIAL_PORT}" "${recovery_case}"; then
-            status=1
+            failed "${log}"
         fi
         kill "${qemu_pid}" 2>/dev/null || true
         wait "${qemu_pid}" 2>/dev/null || true
