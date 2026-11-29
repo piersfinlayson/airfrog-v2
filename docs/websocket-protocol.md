@@ -1298,8 +1298,7 @@ RESET_PINS fields:
   A later TARGET reports the result of identification.
 - RESET is supported when the active pin map has a reset pin. RESET_BOOT is
   supported when it also has a boot pin. RESET_PINS is always supported.
-- An unsupported level for the pin fails with ERROR OUT_OF_RANGE. On Airfrog
-  v0.2.0, J1-4 and J1-6 support only low and released.
+- An unsupported level for the pin fails with ERROR OUT_OF_RANGE.
 - Each time is limited to 10,000 ms. A value outside that, or a reset_ms of 0,
   fails with ERROR OUT_OF_RANGE.
 - The boot pin is set while reset is held. With a boot pin, a boot_delay_ms of
@@ -1467,8 +1466,7 @@ GET (operation 2) reads one pin.
 | 2 | 2 | | Reserved, 0 |
 
 - An unsupported level for the pin, or a GET of an unreadable pin, fails with
-  ERROR OUT_OF_RANGE. On Airfrog v0.2.0, J1-4 and J1-6 support only low and
-  released, and are unreadable.
+  ERROR OUT_OF_RANGE.
 - Setting or reading J2-7 or J2-8 stops Airfrog's console and [messages over
   serial](#over-serial) until the claim ends.
 - When the claim ends, Airfrog releases every pin and resumes its own use of

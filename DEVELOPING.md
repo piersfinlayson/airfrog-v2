@@ -213,9 +213,9 @@ one model. Each is built on its chip's ESP-IDF target. The
 factory app's project builds the released bootloader, version 2, with the
 recovery hook.
 Each build reads its model from airfrog-site's `schema.toml`, beside this
-repository or at `SITE` (`components/pins/model.cmake`). A model's pins
-are in `components/pins/pins.h` and its settings, for example Pro's PSRAM,
-in `apps/<app>/sdkconfig.model.<model>`.
+repository or at `SITE` (`components/pins/model.cmake`). Each model's GPIOs
+are in `components/pins/pins.h`. Its settings, for example Pro's PSRAM, are in
+`apps/<app>/sdkconfig.model.<model>`.
 `TEST_PINS=mini ci/build.sh mini-v2` builds a test model of airfrog-site's
 `tests/fixtures/models.toml` with Mini's pins. `ci/qemu.sh` uses the same
 variable.
@@ -271,7 +271,8 @@ Airfrog checks firmware and extension signatures with Monocypher 4.0.2, which
 noble-ed25519 and noble-hashes, at the versions pinned in `ci/`, into
 `build/noble/noble.js` with their licences, for the home page. `ci/build.sh`
 runs both. `ci/vendor-setup.sh` writes `apps/airfrog/main/vendor/setup.js` and
-`base.css` from airfrog-site.
+`base.css` from airfrog-site. Run it after changing airfrog-site's `js/`.
+airfrog-site's `tests/js/run.sh` fails until it has run.
 
 airfrog-site's `schema.toml` defines the WebSocket protocol's constants and
 layouts, the home page's texts, and the project name ESP-IDF writes into the
