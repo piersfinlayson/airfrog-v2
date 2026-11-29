@@ -5,9 +5,9 @@
 //! Tests for `airfrog-ext new` and `airfrog-ext api`.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::io::Write;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use airfrog_ext::meta::Metadata;
 use airfrog_ext::module;
@@ -200,16 +200,33 @@ fn api_fails_outside_a_c_project() {
 /// A wamrc that writes "aot" as the compiled module.
 fn fake_wamrc(dir: &Path) -> Wamrc {
     let path = dir.join("wamrc");
-    fs::write(
+    write_script(
         &path,
-        format!(
+        &format!(
             "#!/bin/sh\ncase \"$1\" in\n--version) echo 'wamrc {WAMR}' ;;\n--help) echo '--enable-termination-checks' ;;\n\
              *) while [ \"$1\" != -o ]; do shift; done; printf aot > \"$2\" ;;\nesac\n"
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     Wamrc::new(path)
+}
+
+/// Writes the executable script at `path` from a `sh` child. Tests run in
+/// parallel threads, and a process another test starts inherits any file this
+/// process has open for writing until it execs. Linux won't run a file that is
+/// open for writing ("Text file busy"), so this process never opens it.
+fn write_script(path: &Path, script: &str) {
+    let mut sh = Command::new("sh")
+        .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    sh.stdin
+        .take()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    assert!(sh.wait().unwrap().success());
 }
 
 /// Runs `lang`'s build command in `dir`, with DIR replaced by `wasi_sdk`.

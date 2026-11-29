@@ -7,8 +7,8 @@
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use airfrog_ext::image::{Image, MODULE_ALIGN};
 use airfrog_ext::meta::Metadata;
@@ -498,15 +498,32 @@ fn fake_wamrc(dir: &Path, version: &str, help: &str, fail: bool) -> Wamrc {
     done
     printf 'aot%s' "${options}" > "${out}""#
     };
-    fs::write(
+    write_script(
         &path,
-        format!(
+        &format!(
             "#!/bin/sh\ncase \"$1\" in\n--version) echo '{version}' ;;\n--help) echo '{help}'; exit 1 ;;\n*)\n    {compile} ;;\nesac\n"
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    );
     Wamrc::new(path)
+}
+
+/// Writes the executable script at `path` from a `sh` child. Tests run in
+/// parallel threads, and a process another test starts inherits any file this
+/// process has open for writing until it execs. Linux won't run a file that is
+/// open for writing ("Text file busy"), so this process never opens it.
+fn write_script(path: &Path, script: &str) {
+    let mut sh = Command::new("sh")
+        .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    sh.stdin
+        .take()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    assert!(sh.wait().unwrap().success());
 }
 
 fn wamrc(dir: &Path) -> Wamrc {
