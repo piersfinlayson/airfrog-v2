@@ -2,9 +2,9 @@
 //
 // MIT License
 
-// J1-4 and J1-6 are each pulled low by an N-MOSFET, so they can't be driven
-// high or read. The ground and power pins and J2's DTR, RTS and EN aren't
-// Airfrog's GPIOs.
+// A connector pin's name is its line's name in AF_LINES with a hyphen for the
+// underscore, for example J1-7. J2-2 and J2-3 are wired to J1-3 and J1-5. The
+// ground and power pins and J2's DTR, RTS and EN aren't Airfrog's GPIOs.
 
 #include "connector.h"
 
@@ -16,23 +16,38 @@
 #define RL \
     (AF_LEVEL_BIT(AF_PIN_LEVEL_RELEASED) | AF_LEVEL_BIT(AF_PIN_LEVEL_LOW))
 
-static const af_connector_pin_t pins[] = {
-    {"J1-1", AF_LINE_NONE, 0, false},   {"J1-2", AF_LINE_NONE, 0, false},
-    {"J1-3", AF_LINE_J1_3, RLH, true},  {"J1-4", AF_LINE_J1_4, RL, false},
-    {"J1-5", AF_LINE_J1_5, RLH, true},  {"J1-6", AF_LINE_J1_6, RL, false},
-    {"J1-7", AF_LINE_NONE, 0, false},   {"J1-8", AF_LINE_J1_8, RLH, true},
-    {"J1-9", AF_LINE_NONE, 0, false},   {"J1-10", AF_LINE_J1_10, RLH, true},
-    {"J2-1", AF_LINE_NONE, 0, false},   {"J2-2", AF_LINE_J1_3, RLH, true},
-    {"J2-3", AF_LINE_J1_5, RLH, true},  {"J2-4", AF_LINE_NONE, 0, false},
-    {"J2-5", AF_LINE_NONE, 0, false},   {"J2-6", AF_LINE_J2_6, RLH, true},
-    {"J2-7", AF_LINE_J2_7, RLH, true},  {"J2-8", AF_LINE_J2_8, RLH, true},
-    {"J2-9", AF_LINE_NONE, 0, false},
-};
+#define LINE(name, mini, pro, drive) \
+    {AF_LINE_##name, AF_IS_PULL_LOW(drive) ? RL : RLH, !AF_IS_PULL_LOW(drive)},
+static const af_connector_pin_t lines[] = {AF_LINES(LINE)};
+#undef LINE
+
+#define NAME(name, mini, pro, drive) #name,
+static const char *const names[] = {AF_LINES(NAME)};
+#undef NAME
+
+static const struct {
+    const char *name;
+    af_line_t line;
+} wired[] = {{"J2-2", AF_LINE_J1_3}, {"J2-3", AF_LINE_J1_5}};
+
+static bool is_pin(const char *line, const char *name) {
+    for (; *line && *name; line++, name++) {
+        if (*name != (*line == '_' ? '-' : *line)) {
+            return false;
+        }
+    }
+    return *line == *name;
+}
 
 const af_connector_pin_t *af_connector_pin(const char *name) {
-    for (unsigned i = 0; i < sizeof(pins) / sizeof(pins[0]); i++) {
-        if (strcmp(pins[i].name, name) == 0) {
-            return &pins[i];
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (is_pin(names[i], name)) {
+            return &lines[i];
+        }
+    }
+    for (unsigned i = 0; i < sizeof(wired) / sizeof(wired[0]); i++) {
+        if (strcmp(wired[i].name, name) == 0) {
+            return &lines[wired[i].line - 1];
         }
     }
     return NULL;

@@ -898,6 +898,18 @@ static void test_gpio(void) {
     run(AF_SVC_GPIO, AF_OP_GPIO_GET, f, 8);
     CHECK(af_get16(reply) == 2);
 
+    // J1-7 and J1-9 can be driven and read. J1_7 isn't a pin's name.
+    pin(f, "J1-7");
+    af_put16(f + 8, AF_PIN_LEVEL_HIGH);
+    CHECK(run(AF_SVC_GPIO, AF_OP_GPIO_SET, f, 12).error == 0);
+    CHECK(levels[AF_LINE_J1_7] == AF_PIN_LEVEL_HIGH);
+    inputs[AF_LINE_J1_9] = AF_PIN_LEVEL_LOW;
+    pin(f, "J1-9");
+    job = run(AF_SVC_GPIO, AF_OP_GPIO_GET, f, 8);
+    CHECK(job.error == 0 && af_get16(reply) == 1);
+    pin(f, "J1_7");
+    CHECK(run(AF_SVC_GPIO, AF_OP_GPIO_SET, f, 12).error == AF_ERR_OUT_OF_RANGE);
+
     // J1-4 and J1-6 are low or released, and unreadable.
     pin(f, "J1-4");
     af_put16(f + 8, AF_PIN_LEVEL_HIGH);
@@ -933,6 +945,7 @@ static void test_gpio(void) {
     CHECK(console_on && t.owned == 0);
     CHECK(levels[AF_LINE_J1_3] == AF_PIN_LEVEL_RELEASED &&
           levels[AF_LINE_J1_4] == AF_PIN_LEVEL_RELEASED &&
+          levels[AF_LINE_J1_7] == AF_PIN_LEVEL_RELEASED &&
           levels[AF_LINE_J2_7] == AF_PIN_LEVEL_RELEASED);
     m.now += af_target_poll(&t, 5000);
     CHECK(swd_starts == swd + 1);

@@ -2,12 +2,13 @@
 //
 // MIT License
 
-// PIN_J1_4_DRV and PIN_J1_6_DRV each drive an N-MOSFET's gate, and a high
-// gate pulls J1-4 or J1-6 low. Each gate's output level is set low before its
-// output is enabled, so neither goes high until a line is held.
+// A PULL_LOW line's GPIO drives an N-MOSFET's gate, and a high gate pulls the
+// line low (pins.h). Each gate's output level is set low before its output is
+// enabled, so no line is pulled low until it is held.
 //
-// J1-10 and J1-8 have pull-ups on the board. They start as inputs, and each
-// app uses them with its own driver.
+// Every DIRECT line except the console's, J2-7 and J2-8, starts as a floating
+// input, and each app uses it with its own driver. J1-10 and J1-8 have
+// pull-ups on the board.
 
 #include "board.h"
 
@@ -21,7 +22,7 @@
 static bool recovery_at_boot;
 
 static int line_pin(board_line_t line) {
-    return line == BOARD_J1_4 ? PIN_J1_4_DRV : PIN_J1_6_DRV;
+    return line == BOARD_J1_4 ? PIN_J1_4 : PIN_J1_6;
 }
 
 // gpio_output_enable() turns the output on before it selects the GPIO
@@ -51,15 +52,22 @@ static void input(int pin) {
     ESP_ERROR_CHECK(gpio_config(&cfg));
 }
 
+static void start(int pin, bool pull_low) {
+    if (pull_low) {
+        drive_low_output(pin);
+    } else if (pin != PIN_J2_7 && pin != PIN_J2_8) {
+        input(pin);
+    }
+}
+
 void board_init(void) {
-    drive_low_output(PIN_J1_4_DRV);
-    drive_low_output(PIN_J1_6_DRV);
-    input(PIN_J1_10);
-    input(PIN_J1_8);
+#define START(name, mini, pro, drive) start(PIN_##name, AF_IS_PULL_LOW(drive));
+    AF_LINES(START)
+#undef START
     probe_release();
 
     const gpio_config_t cfg = {
-        .pin_bit_mask = 1ull << PIN_RECOVERY,
+        .pin_bit_mask = 1ull << PIN_RECOVERY_BUTTON,
         .mode = GPIO_MODE_INPUT,
         .pull_up_en = GPIO_PULLUP_ENABLE,
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
@@ -86,5 +94,5 @@ bool board_recovery_at_boot(void) {
 }
 
 bool board_recovery_now(void) {
-    return gpio_get_level(PIN_RECOVERY) == 0;
+    return gpio_get_level(PIN_RECOVERY_BUTTON) == 0;
 }

@@ -16,7 +16,7 @@ J1-10 and J1-8.
 
 ## Pins
 
-- One ROM powers Airfrog through J1-2, 5 V. J1-1, J1-7 and J1-9 are ground.
+- One ROM powers Airfrog through J1-2, 5 V. J1-1 is ground.
   Powering One ROM on starts both.
 - Airfrog pulls J1-10 and J1-8 up through 4.7 kΩ.
 - One ROM only pulls a pin low or releases it.

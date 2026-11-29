@@ -117,7 +117,7 @@ static bool button(void *ctx) {
         }
         h->settled = true;
     }
-    return gpio_ll_get_level(&GPIO, PIN_RECOVERY) == 0;
+    return gpio_ll_get_level(&GPIO, PIN_RECOVERY_BUTTON) == 0;
 }
 
 static void start_samples(void *ctx) {
@@ -217,7 +217,7 @@ void bootloader_after_init(void) {
     };
     input(PIN_J1_10, false);
     input(PIN_J1_8, false);
-    input(PIN_RECOVERY, true);
+    input(PIN_RECOVERY_BUTTON, true);
     h.button_from = esp_cpu_get_cycle_count();
     const recovery_io_t io = {
         .ctx = &h,

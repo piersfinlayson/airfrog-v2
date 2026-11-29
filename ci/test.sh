@@ -92,7 +92,8 @@ MONO=(-I"${MONOCYPHER}" -I"${MONOCYPHER}/optional" "${OUT}/monocypher.o"
 
 "${CC:-cc}" "${FLAGS[@]}" \
     -I"${ROOT}/components/protocol" -I"${ROOT}/components/bootrom" \
-    -I"${ROOT}/components/target" -I"${ROOT}/test" "${SWD[@]}" "${MONO[@]}" \
+    -I"${ROOT}/components/target" -I"${ROOT}/components/pins" -I"${ROOT}/test" \
+    "${SWD[@]}" "${MONO[@]}" \
     "${ROOT}"/components/protocol/*.c "${ROOT}"/components/bootrom/*.c \
     "${ROOT}"/components/target/*.c "${ROOT}"/test/target_test.c \
     "${ROOT}"/test/model.c \

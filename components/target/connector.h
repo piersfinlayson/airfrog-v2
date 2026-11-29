@@ -2,7 +2,7 @@
 //
 // MIT License
 
-// Airfrog v0.2.0's connector pins, J1 and J2, and the levels each supports.
+// Airfrog's connector pins, J1 and J2, and the levels each supports.
 
 #ifndef AF_CONNECTOR_H
 #define AF_CONNECTOR_H
@@ -11,20 +11,14 @@
 #include <stdint.h>
 
 #include "airfrog_awp.h"
+#include "pins.h"
 
-// Airfrog's GPIOs that reach a connector pin, named by their J1 pin where
-// they have one. J2-2 is wired to J1-3 and J2-3 to J1-5.
+// AF_LINES (pins.h)
 typedef enum af_line {
     AF_LINE_NONE,
-    AF_LINE_J1_3,
-    AF_LINE_J1_4,
-    AF_LINE_J1_5,
-    AF_LINE_J1_6,
-    AF_LINE_J1_8,
-    AF_LINE_J1_10,
-    AF_LINE_J2_6,
-    AF_LINE_J2_7,
-    AF_LINE_J2_8,
+#define AF_LINE_ENUM(name, mini, pro, drive) AF_LINE_##name,
+    AF_LINES(AF_LINE_ENUM)
+#undef AF_LINE_ENUM
     AF_LINE_COUNT,
 } af_line_t;
 
@@ -36,7 +30,6 @@ typedef enum af_line {
 #define AF_LEVEL_BIT(level) (1u << (level))
 
 typedef struct af_connector_pin {
-    const char *name;
     af_line_t line;
     // AF_LEVEL_BIT() of each level the pin supports.
     uint8_t levels;

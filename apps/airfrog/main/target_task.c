@@ -2,8 +2,8 @@
 //
 // MIT License
 
-// PIN_J1_4_DRV and PIN_J1_6_DRV each drive an N-MOSFET's gate, and a high
-// gate pulls the J1 pin low. board_init() leaves both gates low.
+// A PULL_LOW line's GPIO drives an N-MOSFET's gate, and a high gate pulls the
+// line low (pins.h). board_init() leaves each gate low.
 
 #include "target_task.h"
 
@@ -189,39 +189,22 @@ static void io_swd_stop(void *ctx) {
 // Lines
 // ---------------------------------------------------------------------------
 
-static int line_gpio(af_line_t line) {
-    switch (line) {
-    case AF_LINE_J1_3:
-        return PIN_J1_3;
-    case AF_LINE_J1_4:
-        return PIN_J1_4_DRV;
-    case AF_LINE_J1_5:
-        return PIN_J1_5;
-    case AF_LINE_J1_6:
-        return PIN_J1_6_DRV;
-    case AF_LINE_J1_8:
-        return PIN_J1_8;
-    case AF_LINE_J1_10:
-        return PIN_J1_10;
-    case AF_LINE_J2_6:
-        return PIN_J2_6;
-    case AF_LINE_J2_7:
-        return PIN_J2_7;
-    case AF_LINE_J2_8:
-        return PIN_J2_8;
-    default:
-        return -1;
-    }
-}
+#define LINE(name, mini, pro, drive) [AF_LINE_##name] = PIN_##name,
+static const int line_gpio[AF_LINE_COUNT] = {[AF_LINE_NONE] = -1, AF_LINES(LINE)};
+#undef LINE
+
+#define LINE(name, mini, pro, drive) [AF_LINE_##name] = AF_IS_PULL_LOW(drive),
+static const bool pull_low[AF_LINE_COUNT] = {AF_LINES(LINE)};
+#undef LINE
 
 static void io_line_set(void *ctx, af_line_t line, af_pin_level_t level) {
     (void)ctx;
-    int pin = line_gpio(line);
+    int pin = line_gpio[line];
     if (pin < 0) {
         return;
     }
     sim_line(line, level);
-    if (line == AF_LINE_J1_4 || line == AF_LINE_J1_6) {
+    if (pull_low[line]) {
         gpio_set_level(pin, level == AF_PIN_LEVEL_LOW ? 1 : 0);
         return;
     }
@@ -237,7 +220,7 @@ static void io_line_set(void *ctx, af_line_t line, af_pin_level_t level) {
 
 static af_pin_level_t io_line_get(void *ctx, af_line_t line) {
     (void)ctx;
-    int pin = line_gpio(line);
+    int pin = line_gpio[line];
     return pin >= 0 && gpio_get_level(pin) ? AF_PIN_LEVEL_HIGH
                                            : AF_PIN_LEVEL_LOW;
 }
