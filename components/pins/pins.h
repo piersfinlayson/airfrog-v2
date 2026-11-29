@@ -2,9 +2,11 @@
 //
 // MIT License
 
-// Airfrog v0.2.0 GPIOs, named by the connector pin they reach. J1-4 and J1-6
-// are pulled low by N-MOSFETs whose gates the _DRV GPIOs drive. J2-2 and J2-3
-// are wired to J1-3 and J1-5. The module pin of each GPIO is from
+// Airfrog's GPIOs, named by the connector pin or the LED they reach. J1-4 and
+// J1-6 are pulled low by N-MOSFETs whose gates the _DRV GPIOs drive. J2-2 and
+// J2-3 are wired to J1-3 and J1-5. The status LED and RGB LED are on v0.2.1 and not
+// v0.2.0. The status LED is on while its GPIO is low. The RGB LED's data is
+// sent with the WS2812B protocol. The module pin of each GPIO is from
 // airfrog-pcb's scripts/airfrog.py and its GPIO from the module datasheet's
 // pin table. The table is the build's model's, from AF_MODEL_<constant>
 // (model.cmake).
@@ -25,6 +27,8 @@
 #define PIN_J2_6 9         // module pin 23
 #define PIN_J2_7 20        // module pin 30
 #define PIN_J2_8 21        // module pin 31
+#define PIN_STATUS_LED 2   // module pin 5
+#define PIN_RGB 8          // module pin 22
 
 #elif defined(AF_MODEL_PRO)
 
@@ -39,6 +43,8 @@
 #define PIN_J2_6 0         // module pin 4
 #define PIN_J2_7 44        // module pin 40
 #define PIN_J2_8 43        // module pin 39
+#define PIN_STATUS_LED 11  // module pin 15
+#define PIN_RGB 48         // module pin 30
 
 #else
 #error "pins.h doesn't have this model's pins"

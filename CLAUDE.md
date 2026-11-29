@@ -13,8 +13,9 @@ with an ESP32-S3-MINI-1-N4R2.
 | `components/` | Code the apps use |
 | `components/protocol/` | The WebSocket protocol and One ROM I2C relay, without ESP-IDF |
 | `components/recovery/` | The recovery hook's logic and the factory app's request handling, without ESP-IDF |
+| `components/leds/` | The status LED's priority and patterns, without ESP-IDF |
 | `onerom/` | One ROM's recovery and serial firmware |
-| `test/` | Tests of `components/protocol/` and `components/recovery/`, and of the Airfrog firmware in QEMU |
+| `test/` | Tests of `components/protocol/`, `components/recovery/` and `components/leds/`, and of the Airfrog firmware in QEMU |
 | `pico/` | The Pico's serial adapter firmware |
 | `rust/` | Airfrog's Rust crates and its signing server |
 | `docs/` | The WebSocket and recovery protocols |

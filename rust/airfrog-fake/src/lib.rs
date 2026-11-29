@@ -29,7 +29,7 @@ mod serial;
 
 pub use serial::SerialDevice;
 
-pub use device::{Device, FakeExtension, FakeNetwork, IMAGE_HEAD_LEN, parse_image};
+pub use device::{Device, FakeExtension, FakeNetwork, IMAGE_HEAD_LEN, RGB_MAX_COUNT, parse_image};
 
 use awp::{
     ErrorCode, Firmware, HeaderFlag, HelloFlag, IdentifyResult, Interface, MessageType, Operation,

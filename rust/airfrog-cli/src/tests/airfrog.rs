@@ -6,7 +6,9 @@
 
 use airfrog_fake::{Config, Device, FakeNetwork};
 
-use super::{TestConsole, Web, config, no_manifests, run, run_with, signed_file};
+use super::{
+    TestConsole, Web, config, flag, no_manifests, only_verbose, run, run_with, signed_file,
+};
 use crate::schema::{self, text};
 
 /// A firmware image of the Airfrog project for `model` with `version`: one
@@ -179,12 +181,10 @@ async fn program_fails_for_a_file_with_anything_else_after_the_image() {
     assert_eq!(r.record.device.ota_image, None);
 }
 
-#[tokio::test]
-async fn program_from_a_release_downloads_it() {
-    let web = Web::start();
+/// Serves `fw`, signed, as the only Airfrog Mini release, 0.4.0.
+pub(super) fn mini_release(web: &Web, fw: &[u8]) {
     web.airfrog_manifest();
-    let fw = image(1, "0.4.0");
-    let file = signed_file(&fw);
+    let file = signed_file(fw);
     web.put("/fw/airfrog-mini.bin", file.clone());
     let sum = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&file));
     web.signed(
@@ -200,18 +200,35 @@ async fn program_from_a_release_downloads_it() {
             "latest": { "airfrog-mini": "0.4.0" },
         }),
     );
-    let cfg = Config {
-        connections: 2,
-        device: Device {
-            ota_version: Some([0, 4, 0]),
-            ..Device::default()
-        },
-        ..config()
-    };
-    let r = run_with("program", cfg, TestConsole::default(), web.source()).await;
-    r.ok();
-    assert_eq!(r.lines[0], text::program::downloading("0.4.0"));
-    assert_eq!(r.record.device.ota_image.as_deref(), Some(&fw[..]));
+}
+
+#[tokio::test]
+async fn program_from_a_release_downloads_it() {
+    let web = Web::start();
+    let fw = image(1, "0.4.0");
+    mini_release(&web, &fw);
+    for verbose in [false, true] {
+        let cfg = Config {
+            connections: 2,
+            device: Device {
+                ota_version: Some([0, 4, 0]),
+                ..Device::default()
+            },
+            ..config()
+        };
+        let line = format!("program{}", flag(verbose));
+        let r = run_with(&line, cfg, TestConsole::default(), web.source()).await;
+        r.ok();
+        let mut expected = only_verbose(verbose, text::program::downloading("0.4.0"));
+        expected.extend([
+            text::program::updating("0.4.0"),
+            text::program::VERIFYING.to_string(),
+            text::program::restarting("0.4.0"),
+            text::program::updated("0.4.0"),
+        ]);
+        assert_eq!(r.lines, expected);
+        assert_eq!(r.record.device.ota_image.as_deref(), Some(&fw[..]));
+    }
 }
 
 #[tokio::test]
@@ -363,27 +380,32 @@ async fn wifi_inspect_hides_the_connection_rows_while_not_connected() {
 
 #[tokio::test]
 async fn wifi_update_changes_only_the_settings_given() {
-    let r = run(
-        "wifi update --wifi-power-save --rescan-interval 600",
-        with_device(Device {
-            settings_flags: airfrog_fake::awp::SettingsFlag::RECOVERY.0,
-            ..Device::default()
-        }),
-    )
-    .await;
-    r.ok();
-    assert_eq!(r.lines, [text::wifi::SAVED]);
-    let d = &r.record.device;
-    assert_eq!(d.wifi_rescan_s, 600);
-    assert_eq!(d.wifi_rescan_db, Device::default().wifi_rescan_db);
-    assert_ne!(
-        d.settings_flags & airfrog_fake::awp::SettingsFlag::WIFI_POWER_SAVE.0,
-        0
-    );
-    assert_ne!(
-        d.settings_flags & airfrog_fake::awp::SettingsFlag::RECOVERY.0,
-        0
-    );
+    for verbose in [false, true] {
+        let r = run(
+            &format!(
+                "wifi update --wifi-power-save --rescan-interval 600{}",
+                flag(verbose)
+            ),
+            with_device(Device {
+                settings_flags: airfrog_fake::awp::SettingsFlag::RECOVERY.0,
+                ..Device::default()
+            }),
+        )
+        .await;
+        r.ok();
+        assert_eq!(r.lines, only_verbose(verbose, text::wifi::SAVED));
+        let d = &r.record.device;
+        assert_eq!(d.wifi_rescan_s, 600);
+        assert_eq!(d.wifi_rescan_db, Device::default().wifi_rescan_db);
+        assert_ne!(
+            d.settings_flags & airfrog_fake::awp::SettingsFlag::WIFI_POWER_SAVE.0,
+            0
+        );
+        assert_ne!(
+            d.settings_flags & airfrog_fake::awp::SettingsFlag::RECOVERY.0,
+            0
+        );
+    }
 }
 
 /// Invalid option values fail when the command line is parsed, in clap's
@@ -581,17 +603,19 @@ async fn ap_mode_off_fails_until_airfrog_joins_a_network() {
     let r = run("ap-mode off", with_device(device)).await;
     assert_eq!(r.failure(), text::ap_mode::NOT_JOINED);
 
-    let r = run(
-        "ap-mode off",
-        with_device(Device {
-            ap_on: true,
-            ..Device::default()
-        }),
-    )
-    .await;
-    r.ok();
-    assert_eq!(r.lines, [text::ap_mode::STOPPED]);
-    assert!(!r.record.device.ap_on);
+    for verbose in [false, true] {
+        let r = super::run(
+            &format!("ap-mode off{}", flag(verbose)),
+            with_device(Device {
+                ap_on: true,
+                ..Device::default()
+            }),
+        )
+        .await;
+        r.ok();
+        assert_eq!(r.lines, only_verbose(verbose, text::ap_mode::STOPPED));
+        assert!(!r.record.device.ap_on);
+    }
 
     let r = super::run("ap-mode off", config()).await;
     r.ok();
@@ -623,11 +647,14 @@ async fn hostname_update_changes_it() {
 
 #[tokio::test]
 async fn password_set_sets_a_key_and_fails_where_one_is_set() {
-    let r = run("password set --new-password Secret12", config()).await;
-    r.ok();
-    assert_eq!(r.lines, [text::password::SET]);
-    assert_eq!(r.record.device.passwords.len(), 1);
-    assert_ne!(r.record.device.passwords[0].1, [0; 32]);
+    for verbose in [false, true] {
+        let line = format!("password set --new-password Secret12{}", flag(verbose));
+        let r = super::run(&line, config()).await;
+        r.ok();
+        assert_eq!(r.lines, only_verbose(verbose, text::password::SET));
+        assert_eq!(r.record.device.passwords.len(), 1);
+        assert_ne!(r.record.device.passwords[0].1, [0; 32]);
+    }
 
     let cfg = Config {
         password: Some("old".into()),
@@ -647,6 +674,27 @@ async fn password_set_sets_a_key_and_fails_where_one_is_set() {
     )
     .await;
     assert_eq!(r.failure(), text::password::already_set("airfrog"));
+}
+
+#[tokio::test]
+async fn password_update_replaces_the_password() {
+    for verbose in [false, true] {
+        let cfg = Config {
+            password: Some("old".into()),
+            connections: 2,
+            ..config()
+        };
+        let console = TestConsole {
+            hidden: [Some("old".to_string())].into(),
+            interactive: true,
+            ..TestConsole::default()
+        };
+        let line = format!("password update --new-password Secret12{}", flag(verbose));
+        let r = run_with(&line, cfg, console, no_manifests()).await;
+        r.ok();
+        assert_eq!(r.lines.iter().any(|l| l == text::password::SET), verbose);
+        assert_eq!(r.record.device.passwords.len(), 1);
+    }
 }
 
 #[tokio::test]
@@ -687,10 +735,16 @@ async fn password_remove_prompts_and_sends_a_zero_key() {
         interactive: true,
         ..TestConsole::default()
     };
-    let r = run_with("password remove", cfg(), console(true), no_manifests()).await;
-    r.ok();
-    assert_eq!(r.lines.last().unwrap(), text::password::REMOVED);
-    assert_eq!(r.record.device.passwords, [([0; 16], [0; 32])]);
+    for (verbose, last) in [
+        (false, text::password::CONFIRM_REMOVE),
+        (true, text::password::REMOVED),
+    ] {
+        let line = format!("password remove{}", flag(verbose));
+        let r = run_with(&line, cfg(), console(true), no_manifests()).await;
+        r.ok();
+        assert_eq!(r.lines.last().unwrap(), last);
+        assert_eq!(r.record.device.passwords, [([0; 16], [0; 32])]);
+    }
 
     let r = run_with("password remove", cfg(), console(false), no_manifests()).await;
     r.ok();
@@ -711,10 +765,14 @@ async fn a_password_required_without_a_terminal_fails() {
 
 #[tokio::test]
 async fn host_aliases_are_added_listed_and_removed() {
-    let r = run("host-alias add --host-alias printer.lan", config()).await;
-    r.ok();
-    assert_eq!(r.lines, [text::host_alias::added("printer.lan")]);
-    assert_eq!(r.record.device.host_aliases, ["printer.lan"]);
+    for verbose in [false, true] {
+        let line = format!("host-alias add --host-alias printer.lan{}", flag(verbose));
+        let r = super::run(&line, config()).await;
+        r.ok();
+        let added = text::host_alias::added("printer.lan");
+        assert_eq!(r.lines, only_verbose(verbose, added));
+        assert_eq!(r.record.device.host_aliases, ["printer.lan"]);
+    }
 
     let device = Device {
         host_aliases: vec!["printer.lan".into()],
@@ -728,13 +786,17 @@ async fn host_aliases_are_added_listed_and_removed() {
     assert_eq!(r.failure(), text::host_alias::exists("PRINTER.lan"));
     let r = super::run("host-alias list", with_device(device.clone())).await;
     assert_eq!(r.lines, ["printer.lan"]);
-    let r = super::run(
-        "host-alias remove --host-alias printer.lan",
-        with_device(device),
-    )
-    .await;
-    r.ok();
-    assert!(r.record.device.host_aliases.is_empty());
+    for verbose in [false, true] {
+        let line = format!(
+            "host-alias remove --host-alias printer.lan{}",
+            flag(verbose)
+        );
+        let r = super::run(&line, with_device(device.clone())).await;
+        r.ok();
+        let removed = text::host_alias::removed("printer.lan");
+        assert_eq!(r.lines, only_verbose(verbose, removed));
+        assert!(r.record.device.host_aliases.is_empty());
+    }
     let r = super::run("host-alias remove --host-alias printer.lan", config()).await;
     assert_eq!(r.failure(), text::host_alias::not_present("printer.lan"));
 
@@ -748,10 +810,17 @@ async fn host_aliases_are_added_listed_and_removed() {
 
 #[tokio::test]
 async fn authorised_websites_are_added_as_a_browser_reports_them() {
-    let r = run("authorised-website add --website OneROM.org", config()).await;
-    r.ok();
-    assert_eq!(r.record.device.websites, ["https://onerom.org"]);
-    assert_eq!(r.lines, [text::website::added("onerom.org")]);
+    for verbose in [false, true] {
+        let line = format!(
+            "authorised-website add --website OneROM.org{}",
+            flag(verbose)
+        );
+        let r = super::run(&line, config()).await;
+        r.ok();
+        assert_eq!(r.record.device.websites, ["https://onerom.org"]);
+        let added = text::website::added("onerom.org");
+        assert_eq!(r.lines, only_verbose(verbose, added));
+    }
 
     let device = Device {
         websites: vec!["https://onerom.org".into(), "http://127.0.0.1:18091".into()],
@@ -765,13 +834,17 @@ async fn authorised_websites_are_added_as_a_browser_reports_them() {
     )
     .await;
     assert_eq!(r.failure(), text::website::exists("onerom.org"));
-    let r = super::run(
-        "authorised-website remove --website http://127.0.0.1:18091/",
-        with_device(device),
-    )
-    .await;
-    r.ok();
-    assert_eq!(r.record.device.websites, ["https://onerom.org"]);
+    for verbose in [false, true] {
+        let line = format!(
+            "authorised-website remove --website http://127.0.0.1:18091/{}",
+            flag(verbose)
+        );
+        let r = super::run(&line, with_device(device.clone())).await;
+        r.ok();
+        assert_eq!(r.record.device.websites, ["https://onerom.org"]);
+        let removed = text::website::removed("http://127.0.0.1:18091");
+        assert_eq!(r.lines, only_verbose(verbose, removed));
+    }
     let r = super::run("authorised-website remove --website onerom.org", config()).await;
     assert_eq!(r.failure(), text::website::not_authorised("onerom.org"));
     let r = super::run(

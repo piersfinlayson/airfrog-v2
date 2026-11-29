@@ -54,6 +54,13 @@ pub enum Command {
     /// Airfrog restarts once no client or extension is using the target.
     Reboot(SerialArgs),
 
+    /// The Airfrog status LED and RGB LEDs
+    #[command(
+        subcommand_value_name = "COMMAND",
+        subcommand_help_heading = "Commands"
+    )]
+    Led(LedArgs),
+
     /// The Airfrog connection to a WiFi network
     #[command(
         subcommand_value_name = "COMMAND",
@@ -145,6 +152,7 @@ impl Command {
     pub fn serial_adapter(&self) -> Option<&str> {
         match self {
             Command::Inspect(args) | Command::Reboot(args) => args.serial_adapter.as_deref(),
+            Command::Led(args) => args.serial.serial_adapter.as_deref(),
             Command::Wifi(args) => args.serial.serial_adapter.as_deref(),
             Command::ApMode(args) => args.serial.serial_adapter.as_deref(),
             Command::Hostname(args) => args.serial.serial_adapter.as_deref(),
@@ -334,6 +342,80 @@ pub struct ProgramArgs {
     /// Conflicts with --version.
     #[arg(long, visible_alias = "fw", value_name = "FILE")]
     pub firmware: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct LedArgs {
+    #[command(flatten)]
+    pub serial: SerialArgs,
+
+    #[command(subcommand)]
+    pub command: LedCommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum LedCommand {
+    /// Display the status LED settings and the RGB LED colours
+    Inspect(NoArgs),
+
+    /// Change the status LED setting
+    Update(LedUpdateArgs),
+
+    /// Override the status LED
+    ///
+    /// An override lasts until it's cleared or Airfrog restarts.
+    #[command(subcommand_value_name = "MODE", subcommand_help_heading = "Modes")]
+    Status(LedStatusArgs),
+
+    /// Set the RGB LED colours
+    Rgb(LedRgbArgs),
+
+    /// Flash the status LED to identify Airfrog
+    Locate(NoArgs),
+}
+
+#[derive(Debug, Args)]
+#[command(group = clap::ArgGroup::new("led_update").required(true).multiple(true))]
+pub struct LedUpdateArgs {
+    #[arg(long, value_name = "BOOL", group = "led_update", num_args = 0..=1,
+        default_missing_value = "true", value_parser = clap::builder::BoolishValueParser::new(),
+        hide_possible_values = true, help = "Whether the status LED is disabled. When disabled it is off unless overridden. [true|false]")]
+    pub status_led_disabled: Option<bool>,
+}
+
+#[derive(Debug, Args)]
+pub struct LedStatusArgs {
+    #[command(subcommand)]
+    pub command: LedStatusCommand,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum LedStatusCommand {
+    /// Clear the override
+    Auto(NoArgs),
+
+    /// Turn the status LED off
+    Off(NoArgs),
+
+    /// Turn the status LED on
+    On(NoArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct LedRgbArgs {
+    /// Colour of an LED either as a colour or as #RRGGBB. Use once per LED, starting
+    /// with the on-board LED. The supported colours are red, green, blue, white, yellow,
+    /// cyan, magenta, orange, purple and pink. Use colour off to turn an LED off.
+    #[arg(long, value_name = "COLOUR", required = true, value_parser = parse_colour)]
+    pub colour: Vec<[u8; 3]>,
+
+    /// Sets the current colours. The default without --boot.
+    #[arg(long)]
+    pub current: bool,
+
+    /// Sets the boot colours.
+    #[arg(long)]
+    pub boot: bool,
 }
 
 #[derive(Debug, Args)]
@@ -838,6 +920,40 @@ pub(crate) fn model_parser() -> impl TypedValueParser<Value = u16> {
             .map(|v| v.1)
             .expect("a possible value")
     })
+}
+
+/// The colours a word stands for, with One ROM's `--colour` values.
+const COLOURS: &[(&str, [u8; 3])] = &[
+    ("red", [0xFF, 0x00, 0x00]),
+    ("green", [0x00, 0xFF, 0x00]),
+    ("blue", [0x00, 0x00, 0xFF]),
+    ("white", [0xFF, 0xFF, 0xFF]),
+    ("yellow", [0xFF, 0xFF, 0x00]),
+    ("cyan", [0x00, 0xFF, 0xFF]),
+    ("magenta", [0xFF, 0x00, 0xFF]),
+    ("orange", [0xFF, 0x60, 0x00]),
+    ("purple", [0x80, 0x00, 0xFF]),
+    ("pink", [0xFF, 0x40, 0x60]),
+    ("off", [0x00, 0x00, 0x00]),
+];
+
+/// A colour as red, green and blue: a word in [`COLOURS`], or hex as
+/// #RRGGBB, 0xRRGGBB or RRGGBB, ignoring case.
+pub(crate) fn parse_colour(s: &str) -> Result<[u8; 3], String> {
+    let lower = s.to_ascii_lowercase();
+    if let Some((_, rgb)) = COLOURS.iter().find(|(name, _)| *name == lower) {
+        return Ok(*rgb);
+    }
+    let hex = lower
+        .strip_prefix('#')
+        .or_else(|| lower.strip_prefix("0x"))
+        .unwrap_or(&lower);
+    if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let v = u32::from_str_radix(hex, 16).expect("hex digits");
+        let [_, r, g, b] = v.to_be_bytes();
+        return Ok([r, g, b]);
+    }
+    Err(text::args::NOT_COLOUR.to_string())
 }
 
 /// A website as `authorised-website add` accepts it, as its origin.

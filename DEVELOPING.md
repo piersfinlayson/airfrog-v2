@@ -292,6 +292,25 @@ files:
 `ci/test.sh` fails when one of them, or a table in
 `docs/websocket-protocol.md`, differs from the schema.
 
+## Recovery setting storage
+
+Airfrog's settings are stored in NVS, which the bootloader can't read. The
+bootloader requires the RECOVERY setting, so the firmware writes RECOVERY to
+the `boot_settings` partition as well as to NVS.
+
+| Offset | Size | Field | Description |
+|---|---|---|---|
+| 0 | 4 | magic | `AFRC`, 0x43524641 |
+| 4 | 4 | recovery | 0 off. Any other value is on |
+
+- At startup and whenever RECOVERY changes, the firmware writes the
+  `boot_settings` partition if it doesn't match NVS.
+- If the magic field isn't `AFRC`, for example after the partition has been
+  erased, RECOVERY is off.
+- A factory reset erases NVS but not the `boot_settings` partition. At the
+  next startup the firmware updates the `boot_settings` partition to match NVS,
+  so its recovery field becomes 0.
+
 ## Releasing
 
 Each firmware has its own releases:
@@ -378,7 +397,8 @@ tests Airfrog's home page in a headless Chrome against the firmware in QEMU,
 with manifests signed by the test keys that `test/make_keys.py` generates.
 QEMU's firmware is built with those keys and the Airfrog manifest's address
 on port 18190. QEMU builds have test routes, `/qemu-ap` and `/qemu-button`,
-in place of the access point and the recovery button.
+in place of the access point and the recovery button, and `/qemu-leds`,
+which reports what the status LED displays and the RGB colours sent.
 
 ```bash
 ci/test-esp-rom.sh

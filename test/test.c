@@ -1057,6 +1057,18 @@ typedef struct fake {
     bool ext_restarting;
     uint16_t ext_command;
     size_t ext_len;
+    // The status LED and the RGB LED.
+    uint16_t status_led;
+    int locates;
+    af_rgb_t rgb;
+    af_err_t rgb_save_error;
+    // The colours of the last rgb_save_boot and rgb_set.
+    uint8_t saved[AF_RGB_MAX * AF_RGB_COLOUR_LEN];
+    uint16_t saved_count;
+    uint8_t set[AF_RGB_MAX * AF_RGB_COLOUR_LEN];
+    uint16_t set_count;
+    // 'b' for each rgb_save_boot and 'c' for each rgb_set, in order.
+    char rgb_calls[8];
 } fake_t;
 
 static fake_t fake;
@@ -1314,6 +1326,52 @@ static void fake_extension(void *ctx, const af_core_t *core,
     result->error = AF_ERR_NO_SPACE;
 }
 
+static uint16_t fake_status_led_get(void *ctx) {
+    (void)ctx;
+    return fake.status_led;
+}
+
+static void fake_status_led_set(void *ctx, uint16_t mode) {
+    (void)ctx;
+    fake.status_led = mode;
+}
+
+static void fake_locate(void *ctx) {
+    (void)ctx;
+    fake.locates++;
+}
+
+static void fake_rgb_get(void *ctx, af_rgb_t *rgb) {
+    (void)ctx;
+    *rgb = fake.rgb;
+}
+
+static void rgb_call(char c) {
+    size_t n = strlen(fake.rgb_calls);
+    if (n + 1 < sizeof(fake.rgb_calls)) {
+        fake.rgb_calls[n] = c;
+    }
+}
+
+static af_err_t fake_rgb_save_boot(void *ctx, const uint8_t *colours,
+                                   uint16_t count) {
+    (void)ctx;
+    rgb_call('b');
+    if (fake.rgb_save_error) {
+        return fake.rgb_save_error;
+    }
+    memcpy(fake.saved, colours, (size_t)count * AF_RGB_COLOUR_LEN);
+    fake.saved_count = count;
+    return 0;
+}
+
+static void fake_rgb_set(void *ctx, const uint8_t *colours, uint16_t count) {
+    (void)ctx;
+    rgb_call('c');
+    memcpy(fake.set, colours, (size_t)count * AF_RGB_COLOUR_LEN);
+    fake.set_count = count;
+}
+
 static const af_platform_t platform = {
     .get_hw_info = fake_hw_info,
     .get_fw_info = fake_fw_info,
@@ -1348,6 +1406,12 @@ static const af_platform_t platform = {
     .set_wifi_ap = fake_set_wifi_ap,
     .now_ms = fake_now,
     .button_running = fake_button_running,
+    .status_led_get = fake_status_led_get,
+    .status_led_set = fake_status_led_set,
+    .locate = fake_locate,
+    .rgb_get = fake_rgb_get,
+    .rgb_save_boot = fake_rgb_save_boot,
+    .rgb_set = fake_rgb_set,
 };
 
 static af_core_t cmd_core;
@@ -1958,8 +2022,13 @@ static void test_settings(void) {
     CHECK(af_boot_window_valid(0) && af_boot_window_valid(10000) &&
           af_boot_window_valid(0xFFFF));
     CHECK(!af_boot_window_valid(10001) && !af_boot_window_valid(0xFFFE));
+    af_put16(p + 8, AF_SETTINGS_FLAG_STATUS_LED_DISABLED);
+    CHECK(ok(run(AF_CMD_SET_SETTINGS, p, 20)) &&
+          fake.settings.flags == AF_SETTINGS_FLAG_STATUS_LED_DISABLED);
+    CHECK(ok(run(AF_CMD_GET_SETTINGS, NULL, 0)) &&
+          af_get16(r + 8) == AF_SETTINGS_FLAG_STATUS_LED_DISABLED);
     // Reserved flags.
-    af_put16(p + 8, 4);
+    af_put16(p + 8, 8);
     CHECK(run(AF_CMD_SET_SETTINGS, p, 20).error == AF_ERR_OUT_OF_RANGE);
     af_put16(p + 8, 0x8001);
     CHECK(run(AF_CMD_SET_SETTINGS, p, 20).error == AF_ERR_OUT_OF_RANGE);
@@ -1993,6 +2062,237 @@ static void test_settings(void) {
 
     fake.fail = true;
     CHECK(run(AF_CMD_SET_SETTINGS, p, 20).error == AF_ERR_INTERNAL_ERROR);
+}
+
+// ---------------------------------------------------------------------------
+// The status LED and the RGB LED
+// ---------------------------------------------------------------------------
+
+// The interfaces the LED commands work over.
+static const af_interface_t every_interface[] = {
+    AF_INTERFACE_STATION, AF_INTERFACE_SERIAL, AF_INTERFACE_AP,
+    AF_INTERFACE_AP_FIRST_SETUP, AF_INTERFACE_AP_BUTTON,
+};
+
+static void test_status_led(void) {
+    uint8_t f[3] = {0};
+    for (size_t i = 0; i < sizeof(every_interface) / sizeof(every_interface[0]);
+         i++) {
+        cmd_init();
+        iface = every_interface[i];
+        af_command_result_t res = run(AF_CMD_GET_STATUS_LED, NULL, 0);
+        CHECK(ok(res) && res.len == 2 && af_get16(r) == AF_STATUS_LED_MODE_AUTO);
+        for (uint16_t mode = AF_STATUS_LED_MODE_ON;; mode--) {
+            af_put16(f, mode);
+            res = run(AF_CMD_SET_STATUS_LED, f, 2);
+            CHECK(ok(res) && res.len == 0 && fake.status_led == mode);
+            res = run(AF_CMD_GET_STATUS_LED, NULL, 0);
+            CHECK(ok(res) && res.len == 2 && af_get16(r) == mode);
+            if (mode == AF_STATUS_LED_MODE_AUTO) {
+                break;
+            }
+        }
+        af_put16(f, AF_STATUS_LED_MODE_ON);
+        CHECK(ok(run(AF_CMD_SET_STATUS_LED, f, 2)) &&
+              fake.status_led == AF_STATUS_LED_MODE_ON);
+        res = run(AF_CMD_LOCATE, NULL, 0);
+        CHECK(ok(res) && res.len == 0 && fake.locates == 1);
+        CHECK(ok(run(AF_CMD_LOCATE, NULL, 0)) && fake.locates == 2);
+    }
+
+    cmd_init();
+    // Any other mode is OUT_OF_RANGE and leaves the override as it was.
+    af_put16(f, AF_STATUS_LED_MODE_ON);
+    run(AF_CMD_SET_STATUS_LED, f, 2);
+    af_put16(f, 3);
+    af_command_result_t res = run(AF_CMD_SET_STATUS_LED, f, 2);
+    CHECK(res.error == AF_ERR_OUT_OF_RANGE && !res.close && res.len == 0);
+    af_put16(f, 0xFFFF);
+    CHECK(run(AF_CMD_SET_STATUS_LED, f, 2).error == AF_ERR_OUT_OF_RANGE);
+    CHECK(fake.status_led == AF_STATUS_LED_MODE_ON);
+    // Wrong lengths close the connection.
+    CHECK(run(AF_CMD_GET_STATUS_LED, f, 1).close);
+    CHECK(run(AF_CMD_SET_STATUS_LED, f, 0).close);
+    CHECK(run(AF_CMD_SET_STATUS_LED, f, 1).close);
+    CHECK(run(AF_CMD_SET_STATUS_LED, f, 3).close);
+    CHECK(run(AF_CMD_LOCATE, f, 1).close && fake.locates == 0);
+    CHECK(fake.status_led == AF_STATUS_LED_MODE_ON);
+}
+
+// SET_RGB's fields with count colours, colour i being (i, i + 1, i + 2).
+static size_t set_rgb_fields(uint8_t *f, uint16_t flags, uint16_t count) {
+    af_put16(f, flags);
+    af_put16(f + 2, count);
+    for (unsigned i = 0; i < count * AF_RGB_COLOUR_LEN; i++) {
+        f[4 + i] = (uint8_t)(i / 3 + i % 3);
+    }
+    return 4 + (size_t)count * AF_RGB_COLOUR_LEN;
+}
+
+static void test_get_rgb(void) {
+    for (size_t i = 0; i < sizeof(every_interface) / sizeof(every_interface[0]);
+         i++) {
+        cmd_init();
+        iface = every_interface[i];
+        fake.rgb.count = 2;
+        memcpy(fake.rgb.colours, "\x01\x02\x03\x04\x05\x06", 6);
+        fake.rgb.boot_count = 1;
+        memcpy(fake.rgb.boot, "\x07\x08\x09", 3);
+        af_command_result_t res = run(AF_CMD_GET_RGB, NULL, 0);
+        CHECK(ok(res) && res.len == 4 + 6 + 2 + 3);
+        CHECK(af_get16(r) == AF_RGB_MAX && af_get16(r + 2) == 2);
+        CHECK(memcmp(r + 4, "\x01\x02\x03\x04\x05\x06", 6) == 0);
+        CHECK(af_get16(r + 10) == 1 && memcmp(r + 12, "\x07\x08\x09", 3) == 0);
+    }
+
+    // AF_RGB_MAX of each.
+    cmd_init();
+    fake.rgb.count = AF_RGB_MAX;
+    fake.rgb.boot_count = AF_RGB_MAX;
+    memset(fake.rgb.colours, 0x11, sizeof(fake.rgb.colours));
+    memset(fake.rgb.boot, 0x22, sizeof(fake.rgb.boot));
+    af_command_result_t res = run(AF_CMD_GET_RGB, NULL, 0);
+    size_t half = 2 + AF_RGB_MAX * AF_RGB_COLOUR_LEN;
+    CHECK(ok(res) && res.len == 2 + 2 * half);
+    CHECK(af_get16(r + 2) == AF_RGB_MAX && r[4] == 0x11 &&
+          r[1 + half] == 0x11);
+    CHECK(af_get16(r + 2 + half) == AF_RGB_MAX && r[4 + half] == 0x22 &&
+          r[res.len - 1] == 0x22);
+    CHECK(run(AF_CMD_GET_RGB, r, 1).close);
+}
+
+static void test_set_rgb(void) {
+    static uint8_t f[4 + (AF_RGB_MAX + 2) * AF_RGB_COLOUR_LEN];
+    for (size_t i = 0; i < sizeof(every_interface) / sizeof(every_interface[0]);
+         i++) {
+        cmd_init();
+        iface = every_interface[i];
+        // CURRENT sets the current colours only.
+        size_t n = set_rgb_fields(f, AF_RGB_FLAG_CURRENT, 2);
+        af_command_result_t res = run(AF_CMD_SET_RGB, f, n);
+        CHECK(ok(res) && res.len == 0 && strcmp(fake.rgb_calls, "c") == 0);
+        CHECK(fake.set_count == 2 && memcmp(fake.set, f + 4, 6) == 0);
+        // BOOT stores the boot colours only.
+        memset(fake.rgb_calls, 0, sizeof(fake.rgb_calls));
+        n = set_rgb_fields(f, AF_RGB_FLAG_BOOT, 3);
+        CHECK(ok(run(AF_CMD_SET_RGB, f, n)) && strcmp(fake.rgb_calls, "b") == 0);
+        CHECK(fake.saved_count == 3 && memcmp(fake.saved, f + 4, 9) == 0);
+        // Both: the boot colours are stored first.
+        memset(fake.rgb_calls, 0, sizeof(fake.rgb_calls));
+        n = set_rgb_fields(f, AF_RGB_FLAG_CURRENT | AF_RGB_FLAG_BOOT, 1);
+        CHECK(ok(run(AF_CMD_SET_RGB, f, n)) && strcmp(fake.rgb_calls, "bc") == 0);
+        CHECK(fake.saved_count == 1 && fake.set_count == 1);
+    }
+
+    cmd_init();
+    // AF_RGB_MAX colours.
+    size_t n = set_rgb_fields(f, AF_RGB_FLAG_CURRENT | AF_RGB_FLAG_BOOT, AF_RGB_MAX);
+    CHECK(ok(run(AF_CMD_SET_RGB, f, n)) && fake.set_count == AF_RGB_MAX &&
+          fake.saved_count == AF_RGB_MAX);
+    CHECK(memcmp(fake.set, f + 4, AF_RGB_MAX * AF_RGB_COLOUR_LEN) == 0);
+
+    // OUT_OF_RANGE: neither flag, a reserved flag, count 0 and count over
+    // AF_RGB_MAX. None of them stores or sets anything.
+    memset(fake.rgb_calls, 0, sizeof(fake.rgb_calls));
+    n = set_rgb_fields(f, 0, 1);
+    CHECK(run(AF_CMD_SET_RGB, f, n).error == AF_ERR_OUT_OF_RANGE);
+    n = set_rgb_fields(f, AF_RGB_FLAG_CURRENT | 4, 1);
+    CHECK(run(AF_CMD_SET_RGB, f, n).error == AF_ERR_OUT_OF_RANGE);
+    n = set_rgb_fields(f, AF_RGB_FLAG_BOOT | 0x8000, 1);
+    CHECK(run(AF_CMD_SET_RGB, f, n).error == AF_ERR_OUT_OF_RANGE);
+    n = set_rgb_fields(f, AF_RGB_FLAG_CURRENT, 0);
+    CHECK(run(AF_CMD_SET_RGB, f, n).error == AF_ERR_OUT_OF_RANGE);
+    n = set_rgb_fields(f, AF_RGB_FLAG_BOOT, 0);
+    CHECK(run(AF_CMD_SET_RGB, f, n).error == AF_ERR_OUT_OF_RANGE);
+    n = set_rgb_fields(f, AF_RGB_FLAG_CURRENT | AF_RGB_FLAG_BOOT, 0);
+    CHECK(run(AF_CMD_SET_RGB, f, n).error == AF_ERR_OUT_OF_RANGE);
+    n = set_rgb_fields(f, AF_RGB_FLAG_BOOT, AF_RGB_MAX + 1);
+    CHECK(run(AF_CMD_SET_RGB, f, n).error == AF_ERR_OUT_OF_RANGE);
+    n = set_rgb_fields(f, AF_RGB_FLAG_CURRENT, AF_RGB_MAX + 1);
+    CHECK(run(AF_CMD_SET_RGB, f, n).error == AF_ERR_OUT_OF_RANGE);
+    CHECK(fake.rgb_calls[0] == '\0');
+    CHECK(af_rgb_valid(AF_RGB_FLAG_BOOT, 1) &&
+          af_rgb_valid(AF_RGB_FLAG_CURRENT, AF_RGB_MAX) &&
+          !af_rgb_valid(AF_RGB_FLAG_BOOT, 0) &&
+          !af_rgb_valid(AF_RGB_FLAG_CURRENT, AF_RGB_MAX + 1) &&
+          !af_rgb_valid(AF_RGB_FLAG_BOOT, 0x10000) &&
+          !af_rgb_valid(0, 1) && !af_rgb_valid(AF_RGB_FLAG_CURRENT, 0) &&
+          !af_rgb_valid(0x0100 | AF_RGB_FLAG_BOOT, 1));
+
+    // A length other than count's closes the connection.
+    n = set_rgb_fields(f, AF_RGB_FLAG_CURRENT, 2);
+    CHECK(run(AF_CMD_SET_RGB, f, n - 1).close);
+    CHECK(run(AF_CMD_SET_RGB, f, n + 1).close);
+    CHECK(run(AF_CMD_SET_RGB, f, 3).close);
+    CHECK(run(AF_CMD_SET_RGB, f, 0).close);
+    // Before the range checks.
+    n = set_rgb_fields(f, 0, AF_RGB_MAX + 2);
+    CHECK(run(AF_CMD_SET_RGB, f, n - 3).close);
+    CHECK(fake.rgb_calls[0] == '\0');
+
+    // A full settings storage is NO_SPACE, another failure INTERNAL_ERROR.
+    // Either leaves the current colours as they were.
+    fake.rgb_save_error = AF_ERR_NO_SPACE;
+    n = set_rgb_fields(f, AF_RGB_FLAG_CURRENT | AF_RGB_FLAG_BOOT, 1);
+    af_command_result_t res = run(AF_CMD_SET_RGB, f, n);
+    CHECK(res.error == AF_ERR_NO_SPACE && !res.close &&
+          strcmp(fake.rgb_calls, "b") == 0);
+    fake.rgb_save_error = AF_ERR_INTERNAL_ERROR;
+    res = run(AF_CMD_SET_RGB, f, n);
+    CHECK(res.error == AF_ERR_INTERNAL_ERROR && strcmp(fake.rgb_calls, "bb") == 0);
+    n = set_rgb_fields(f, AF_RGB_FLAG_BOOT, 1);
+    CHECK(run(AF_CMD_SET_RGB, f, n).error == AF_ERR_INTERNAL_ERROR);
+    // CURRENT alone doesn't store anything, so it doesn't fail.
+    memset(fake.rgb_calls, 0, sizeof(fake.rgb_calls));
+    n = set_rgb_fields(f, AF_RGB_FLAG_CURRENT, 1);
+    CHECK(ok(run(AF_CMD_SET_RGB, f, n)) && strcmp(fake.rgb_calls, "c") == 0);
+}
+
+// Whether the stored boot colours blob[0..len) loads as one colour, off. The
+// parser reads a copy exactly len bytes long so the sanitiser catches a read
+// past its end.
+static bool rgb_boot_default(const uint8_t *blob, size_t len) {
+    uint8_t *exact = malloc(len ? len : 1);
+    memcpy(exact, blob, len);
+    uint8_t colours[AF_RGB_MAX][AF_RGB_COLOUR_LEN];
+    memset(colours, 0xAA, sizeof(colours));
+    uint16_t count = 99;
+    // malloc(0) may return NULL, so len 0 reads from the end of one byte.
+    af_rgb_boot_parse(len ? exact : exact + 1, len, colours[0], &count);
+    free(exact);
+    static const uint8_t off[AF_RGB_COLOUR_LEN] = {0};
+    return count == 1 && memcmp(colours[0], off, sizeof(off)) == 0;
+}
+
+static void test_rgb_boot_parse(void) {
+    static uint8_t blob[1 + (AF_RGB_MAX + 1) * AF_RGB_COLOUR_LEN];
+    memset(blob, 0x55, sizeof(blob));
+    uint8_t colours[AF_RGB_MAX][AF_RGB_COLOUR_LEN];
+    uint16_t count;
+    // A blob of the right length loads.
+    for (unsigned n = 1; n <= AF_RGB_MAX; n += AF_RGB_MAX - 1) {
+        blob[0] = (uint8_t)n;
+        af_rgb_boot_parse(blob, 1 + n * AF_RGB_COLOUR_LEN, colours[0], &count);
+        CHECK(count == n &&
+              memcmp(colours, blob + 1, n * AF_RGB_COLOUR_LEN) == 0);
+    }
+    // The wrong length: shorter and longer than the count's, and a whole
+    // colour out.
+    CHECK(rgb_boot_default(blob, 0));
+    blob[0] = 2;
+    const size_t wrong[] = {1, 4, 6, 8, 10};
+    for (size_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); i++) {
+        CHECK(rgb_boot_default(blob, wrong[i]));
+    }
+    blob[0] = AF_RGB_MAX;
+    CHECK(rgb_boot_default(blob, sizeof(blob)));
+    // Count 0, with its own length and with a colour.
+    blob[0] = 0;
+    CHECK(rgb_boot_default(blob, 1));
+    CHECK(rgb_boot_default(blob, 1 + AF_RGB_COLOUR_LEN));
+    // A count over AF_RGB_MAX with its own length.
+    blob[0] = AF_RGB_MAX + 1;
+    CHECK(rgb_boot_default(blob, sizeof(blob)));
 }
 
 // ---------------------------------------------------------------------------
@@ -3197,6 +3497,10 @@ int main(void) {
     RUN(test_authorised_website_valid);
     RUN(test_authorised_websites);
     RUN(test_settings);
+    RUN(test_status_led);
+    RUN(test_get_rgb);
+    RUN(test_set_rgb);
+    RUN(test_rgb_boot_parse);
     RUN(test_ota_update);
     RUN(test_ota_begin_checks);
     RUN(test_ota_write_checks);

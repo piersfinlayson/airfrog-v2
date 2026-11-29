@@ -12,7 +12,7 @@ use airfrog_client::{Airfrog, AirfrogError, SetWifiSta, StaReason, StaState};
 use crate::args::CommissionArgs;
 use crate::esp_rom::{self, Board, Image, Rom, Step};
 use crate::firmware;
-use crate::format::block;
+use crate::format::{block, verbose_line};
 use crate::manifest::{FirmwareManifest, download_file, file_name, read_file};
 use crate::network::{authorised_website, host_alias, wifi_password};
 use crate::schema::text;
@@ -423,10 +423,10 @@ async fn send_settings(
             .await
             .map_err(|e| s.fail(e))?;
         if args.wifi_power_save.is_some() {
-            ctx.console.line(text::wifi::SAVED);
+            verbose_line(ctx, text::wifi::SAVED);
         }
         if args.airfrog_recovery.is_some() {
-            ctx.console.line(text::target_settings::SAVED);
+            verbose_line(ctx, text::target_settings::SAVED);
         }
     }
     for alias in &args.host_alias {
@@ -447,7 +447,7 @@ async fn send_settings(
             .set_password(Some(password))
             .await
             .map_err(|e| s.fail(e))?;
-        ctx.console.line(text::password::SET);
+        verbose_line(ctx, text::password::SET);
     }
     Ok(())
 }

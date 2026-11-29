@@ -864,6 +864,50 @@ AFX_API afx_err_t afx_value_save(const char *key, const void *value, uint32_t le
 AFX_API afx_err_t afx_value_delete(const char *key, afx_done_fn *done, void *ctx);
 
 /* ==========================================================================
+ * LEDs
+ *
+ * Each function does the same as its AWP AIRFROG_CMD command. GET_STATUS_LED
+ * and GET_RGB are read with afx_airfrog_get().
+ * ========================================================================== */
+
+/**
+ * @brief Sets or clears the status LED override, as SET_STATUS_LED.
+ *
+ * @param mode  AF_STATUS_LED_MODE_AUTO clears the override.
+ *
+ * @retval AFX_OK
+ * @retval AFX_ERR_OUT_OF_RANGE  mode is not an af_status_led_mode_t value.
+ */
+AFX_API afx_err_t afx_status_led_set(af_status_led_mode_t mode);
+
+/**
+ * @brief Sets the RGB LED colours, as SET_RGB.
+ *
+ * @param flags    AF_RGB_FLAG_CURRENT, AF_RGB_FLAG_BOOT or both.
+ * @param colours  count colours of 3 bytes each, red, green and blue,
+ *                 starting with the on-board LED. GET_RGB's colours have this
+ *                 layout.
+ * @param count    Number of colours, 1 to GET_RGB's max_count.
+ * @param done     Completion callback, called once the colours are set or
+ *                 stored, as flags selects.
+ * @param ctx      Passed to the completion callback.
+ *
+ * A module can have only one call in progress at a time.
+ *
+ * The completion callback status is one of:
+ * - AFX_OK
+ * - AFX_ERR_LIMIT, if the settings storage is full
+ * - AFX_ERR_INTERNAL_ERROR, for any other failure
+ *
+ * @retval AFX_OK
+ * @retval AFX_ERR_OUT_OF_RANGE  SET_RGB would fail with OUT_OF_RANGE.
+ * @retval AFX_ERR_IN_PROGRESS   The module's previous call hasn't completed.
+ * @retval AFX_ERR_NO_MEMORY
+ */
+AFX_API afx_err_t afx_rgb_set(uint16_t flags, const uint8_t *colours, uint32_t count,
+                              afx_done_fn *done, void *ctx);
+
+/* ==========================================================================
  * Airfrog
  * ========================================================================== */
 

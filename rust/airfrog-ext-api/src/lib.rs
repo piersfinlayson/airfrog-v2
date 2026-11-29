@@ -1240,6 +1240,56 @@ pub mod value {
     }
 }
 
+pub mod led {
+    //! The status LED and the RGB LED.
+    //!
+    //! Each function does the same as its AWP AIRFROG_CMD command. Read the
+    //! status LED override with [`airfrog_get`] and
+    //! [`awp::Command::GET_STATUS_LED`], and the RGB LED colours with
+    //! [`awp::Command::GET_RGB`].
+
+    use super::*;
+
+    /// Sets or clears the status LED override, as
+    /// [`awp::Command::SET_STATUS_LED`]. [`awp::StatusLedMode::AUTO`] clears
+    /// it.
+    ///
+    /// Fails with [`Error::OUT_OF_RANGE`] if `mode` isn't one of
+    /// [`awp::StatusLedMode::ALL`].
+    pub fn status_set(mode: awp::StatusLedMode) -> Result<()> {
+        check(unsafe { sys::afx_status_led_set(mode.0 as u32) })
+    }
+
+    /// Sets the RGB LED colours, as [`awp::Command::SET_RGB`]. Each colour is
+    /// red, green and blue, starting with the on-board LED.
+    ///
+    /// `flags` is [`awp::RgbFlag::CURRENT`], [`awp::RgbFlag::BOOT`] or both.
+    /// `colours` has 1 to GET_RGB's max_count colours.
+    ///
+    /// Airfrog passes the result to [`Module::done`] with `tag` once the
+    /// colours are set or stored, as `flags` selects. The error passed to
+    /// `Module::done` is one of:
+    /// - [`Error::LIMIT`] if Airfrog's settings storage is full
+    /// - [`Error::INTERNAL_ERROR`] for any other failure
+    ///
+    /// Fails with:
+    /// - [`Error::OUT_OF_RANGE`] in the cases where SET_RGB fails with
+    ///   OUT_OF_RANGE
+    /// - [`Error::IN_PROGRESS`] if the previous `rgb_set` hasn't completed
+    /// - [`Error::NO_MEMORY`]
+    pub fn rgb_set(flags: awp::RgbFlag, colours: &[[u8; 3]], tag: u32) -> Result<()> {
+        check(unsafe {
+            sys::afx_rgb_set(
+                flags.0,
+                colours.as_ptr().cast(),
+                colours.len() as u32,
+                sys::CALL,
+                ctx(tag),
+            )
+        })
+    }
+}
+
 pub mod log {
     //! Logging.
     //!
@@ -1438,6 +1488,8 @@ mod sys {
             len: *mut u32,
         ) -> i32;
         pub fn afx_random_fill(buf: *mut u8, len: u32) -> i32;
+        pub fn afx_status_led_set(mode: u32) -> i32;
+        pub fn afx_rgb_set(flags: u16, colours: *const u8, count: u32, done: Fn, ctx: Ctx) -> i32;
         pub fn afx_log(level: i32, line: *const c_char) -> i32;
     }
 }

@@ -20,6 +20,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from qemu_ws import (GET_RGB, GET_STATUS_LED, LOCATE, RGB_BOOT, RGB_CURRENT, RGB_MAX, SET_RGB,  # noqa: E402
+                     SET_STATUS_LED, STATUS_AUTO, STATUS_OFF, rgb_of, set_rgb_fields)
 from qemu_ws import (AIRFROG_CMD, CLAIM, ERROR, EXT_BEGIN, EXT_CMD, EXT_FINISH, EXT_WRITE,  # noqa: E402
                      GET_BOARDS, GET_EXTENSION_METADATA, GET_EXTENSIONS, GET_HOSTNAME, GET_SETTINGS, GET_WIFI_STA,
                      HELLO, HOST, IDENTIFY, NOT_PERMITTED, OUT_OF_RANGE, RELEASE, RESPONSE, RESTART, RESTARTING,
@@ -225,6 +227,38 @@ def serial_tests(serial):
         t, _ = serial.request(AIRFROG_CMD, struct.pack("<H", cmd) + fields, timeout=1)
         check(t is None and serial.seen(f"AIRFROG_CMD 0x{cmd:02x}: unknown command", start, 5),
               f"AIRFROG_CMD 0x{cmd:02x} over serial isn't answered and is logged")
+
+
+def led_serial_tests(serial):
+    """The LED commands over serial."""
+    check(qemu_ws.wait_for_server(), "Airfrog serves its home page")
+    t, p = serial.command(GET_STATUS_LED)
+    check(t == AIRFROG_CMD and p == struct.pack("<H", STATUS_AUTO), "GET_STATUS_LED over serial")
+    t, p = serial.command(SET_STATUS_LED, struct.pack("<H", STATUS_OFF))
+    check(t == AIRFROG_CMD and p == b"" and qemu_ws.wait_pattern("off"), "SET_STATUS_LED over serial")
+    t, p = serial.command(SET_STATUS_LED, struct.pack("<H", 3))
+    check(error_of(t, p) == OUT_OF_RANGE, "SET_STATUS_LED mode 3 over serial is OUT_OF_RANGE")
+    t, p = serial.command(LOCATE)
+    check(t == AIRFROG_CMD and p == b"" and qemu_ws.wait_pattern("locate"), "LOCATE over serial")
+    t, p = serial.command(SET_STATUS_LED, struct.pack("<H", STATUS_AUTO))
+    check(t == AIRFROG_CMD and serial.command(GET_STATUS_LED)[1] == struct.pack("<H", STATUS_AUTO),
+          "SET_STATUS_LED automatic over serial")
+    colours = [b"\x01\x02\x03", b"\x04\x05\x06"]
+    t, p = serial.command(SET_RGB, set_rgb_fields(RGB_CURRENT | RGB_BOOT, colours))
+    check(t == AIRFROG_CMD and p == b"" and qemu_ws.sent() == colours, "SET_RGB over serial")
+    t, p = serial.command(GET_RGB)
+    check(t == AIRFROG_CMD and rgb_of(p) == (RGB_MAX, colours, colours), "GET_RGB over serial")
+    for flags, what in ((RGB_CURRENT, "CURRENT"), (RGB_BOOT, "BOOT")):
+        t, p = serial.command(SET_RGB, set_rgb_fields(flags, []))
+        check(error_of(t, p) == OUT_OF_RANGE, f"SET_RGB {what} without colours over serial is OUT_OF_RANGE")
+    check(rgb_of(serial.command(GET_RGB)[1]) == (RGB_MAX, colours, colours),
+          "SET_RGB without colours over serial changes nothing")
+    for cmd, fields in ((GET_STATUS_LED, b"\0"), (SET_STATUS_LED, b"\0"), (LOCATE, b"\0"), (GET_RGB, b"\0"),
+                        (SET_RGB, set_rgb_fields(RGB_CURRENT, colours, count=1))):
+        start = serial.mark()
+        t, _ = serial.command(cmd, fields)
+        check(t is None and serial.seen(f"AIRFROG_CMD 0x{cmd:02x}: unknown command, wrong length", start, 5),
+              f"AIRFROG_CMD 0x{cmd:02x} of the wrong length over serial isn't answered and is logged")
 
 
 def ota_tests(serial):
@@ -463,6 +497,7 @@ def main():
     t, p = serial.command(qemu_ws.s.CMD_GET_FW_INFO)
     check(p is not None and p[12:44] == sha(APP), "GET_FW_INFO's sha256 over serial is the commissioned app's")
     serial_tests(serial)
+    led_serial_tests(serial)
     ota_tests(serial)
     restart_tests(serial)
     print(f"{qemu_ws.failures} failed")

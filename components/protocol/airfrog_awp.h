@@ -190,6 +190,11 @@ typedef enum af_cmd {
     AF_CMD_ADD_HOST_ALIAS = 0x22,
     AF_CMD_REMOVE_HOST_ALIAS = 0x23,
     AF_CMD_SET_WIFI_AP = 0x24,
+    AF_CMD_GET_STATUS_LED = 0x25,
+    AF_CMD_SET_STATUS_LED = 0x26,
+    AF_CMD_LOCATE = 0x27,
+    AF_CMD_GET_RGB = 0x28,
+    AF_CMD_SET_RGB = 0x29,
 } af_cmd_t;
 
 // HELLO's flags.
@@ -305,6 +310,21 @@ typedef enum af_pin_level {
 // GET_SETTINGS and SET_SETTINGS's flags.
 #define AF_SETTINGS_FLAG_RECOVERY (1u << 0)
 #define AF_SETTINGS_FLAG_WIFI_POWER_SAVE (1u << 1)
+#define AF_SETTINGS_FLAG_STATUS_LED_DISABLED (1u << 2)
+
+// GET_STATUS_LED's and SET_STATUS_LED's mode.
+typedef enum af_status_led_mode {
+    // No override.
+    AF_STATUS_LED_MODE_AUTO = 0,
+    AF_STATUS_LED_MODE_OFF = 1,
+    AF_STATUS_LED_MODE_ON = 2,
+} af_status_led_mode_t;
+
+// SET_RGB's flags.
+// Set the current RGB LED colours.
+#define AF_RGB_FLAG_CURRENT (1u << 0)
+// Store the boot colours.
+#define AF_RGB_FLAG_BOOT (1u << 1)
 
 // WIFI_SCAN's flags.
 // Start a scan, unless one is running.
@@ -354,7 +374,7 @@ typedef enum af_wasm_state {
 // GET_EXTENSIONS's reasons a WASM module is stopped or not started.
 typedef enum af_wasm_reason {
     AF_WASM_REASON_NONE = 0,
-    AF_WASM_REASON_RAN_TOO_LONG = 1,
+    AF_WASM_REASON_TIMED_OUT = 1,
     AF_WASM_REASON_CRASHED = 2,
     AF_WASM_REASON_NOT_ENOUGH_MEMORY = 3,
     // Built for another WAMR version.
@@ -551,6 +571,30 @@ typedef enum af_svc {
 #define AF_SETTINGS_WIFI_RESCAN_DB_OFFSET 16u
 #define AF_SETTINGS_RESERVED_OFFSET 18u
 #define AF_SETTINGS_LEN 20u
+
+// GET_STATUS_LED's response.
+#define AF_STATUS_LED_MODE_OFFSET 0u
+#define AF_STATUS_LED_LEN 2u
+
+// SET_STATUS_LED's fields.
+#define AF_SET_STATUS_LED_MODE_OFFSET 0u
+#define AF_SET_STATUS_LED_LEN 2u
+
+// GET_RGB's response.
+#define AF_RGB_MAX_COUNT_OFFSET 0u
+#define AF_RGB_COUNT_OFFSET 2u
+#define AF_RGB_HEAD 4u
+
+// A colour of GET_RGB and SET_RGB.
+#define AF_RGB_COLOUR_RED_OFFSET 0u
+#define AF_RGB_COLOUR_GREEN_OFFSET 1u
+#define AF_RGB_COLOUR_BLUE_OFFSET 2u
+#define AF_RGB_COLOUR_LEN 3u
+
+// SET_RGB's fields.
+#define AF_SET_RGB_FLAGS_OFFSET 0u
+#define AF_SET_RGB_COUNT_OFFSET 2u
+#define AF_SET_RGB_HEAD 4u
 
 // OTA_BEGIN's fields.
 #define AF_OTA_BEGIN_SIZE_OFFSET 0u

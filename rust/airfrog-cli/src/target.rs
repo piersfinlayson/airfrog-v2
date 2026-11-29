@@ -14,7 +14,7 @@ use picoboot_airfrog::AirfrogTarget;
 use crate::args::{
     TargetPeekArgs, TargetPokeArgs, TargetProgramArgs, TargetResetArgs, TargetSettingsUpdateArgs,
 };
-use crate::format::{block, joined};
+use crate::format::{block, joined, verbose_line};
 use crate::manifest::read_file;
 use crate::schema::{self, text};
 use crate::select::{Session, connect};
@@ -255,10 +255,10 @@ pub(crate) async fn cmd_poke(ctx: &mut Context<'_>, args: &TargetPokeArgs) -> Re
         }
         Err(e) => return Err(s.fail(e)),
     }
-    ctx.console.line(&text::target::wrote(
-        data.len(),
-        &format!("0x{:08x}", args.address),
-    ));
+    verbose_line(
+        ctx,
+        &text::target::wrote(data.len(), &format!("0x{:08x}", args.address)),
+    );
     Ok(())
 }
 
@@ -691,7 +691,7 @@ pub(crate) async fn cmd_settings_update(
             }
             e => s.fail(e),
         })?;
-    ctx.console.line(text::target_settings::SAVED);
+    verbose_line(ctx, text::target_settings::SAVED);
     Ok(())
 }
 

@@ -140,7 +140,7 @@ pub enum AirfrogError {
     ExtensionUnsupported,
 
     /// ERROR NO_SPACE: no free gap in Airfrog's flash fits the extension
-    /// image.
+    /// image, or Airfrog's settings storage is full.
     #[error("{}", text::NO_SPACE)]
     NoSpace,
 

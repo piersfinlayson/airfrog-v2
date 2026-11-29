@@ -1685,7 +1685,7 @@ static void f_module_state(void *ctx, const char *name, size_t len,
     (void)image_offset;
     *state = AF_WASM_STATE_STOPPED;
     *reason = len == 8 && memcmp(name, "watchdog", 8) == 0
-                  ? AF_WASM_REASON_RAN_TOO_LONG
+                  ? AF_WASM_REASON_TIMED_OUT
                   : AF_WASM_REASON_CRASHED;
 }
 
@@ -1721,7 +1721,7 @@ static void test_module_runnable(void) {
     af_ext_entry_t e;
     af_ext_entry(&store, 0, &e);
     CHECK(e.wasm_state == AF_WASM_STATE_STOPPED &&
-          e.wasm_reason == AF_WASM_REASON_RAN_TOO_LONG);
+          e.wasm_reason == AF_WASM_REASON_TIMED_OUT);
     af_ext_module_t m;
     CHECK(af_ext_module(&store, 0, &m));
     CHECK(m.name_len == 8 && memcmp(m.name, "watchdog", 8) == 0);

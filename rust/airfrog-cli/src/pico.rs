@@ -10,6 +10,7 @@ use picoboot::{Picoboot, RebootType, Target};
 use picoboot_nusb::UsbDevice;
 
 use crate::args::PicoSerialAdapterArgs;
+use crate::format::verbose_line;
 use crate::manifest::{download_file, file_name, read_file};
 use crate::schema::{self, text};
 use crate::target::{chip_name, parse_uf2, sector_runs};
@@ -46,7 +47,7 @@ pub(crate) async fn cmd_program_serial_adapter(
             let release = manifest
                 .release(schema::recovery::PICO_FIRMWARE, None)
                 .ok_or_else(|| Error::message(text::pico::NO_FIRMWARE))?;
-            ctx.console.line(&text::pico::downloading(&release.version));
+            verbose_line(ctx, &text::pico::downloading(&release.version));
             let file = download_file(&release.image).await?;
             (file, file_name(&release.image.url).to_string())
         }

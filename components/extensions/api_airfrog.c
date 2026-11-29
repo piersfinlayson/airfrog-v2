@@ -35,6 +35,8 @@ static bool get_command(uint16_t command) {
     case AF_CMD_GET_EXTENSIONS:
     case AF_CMD_GET_EXTENSION_METADATA:
     case AF_CMD_GET_AUTHORISED_WEBSITES:
+    case AF_CMD_GET_STATUS_LED:
+    case AF_CMD_GET_RGB:
         return true;
     default:
         return false;
@@ -66,7 +68,7 @@ static int32_t native_airfrog_get(wasm_exec_env_t env, uint32_t command,
         af_put16(req + AF_AIRFROG_CMD_COMMAND_OFFSET, (uint16_t)command);
         memcpy(req + AF_AIRFROG_CMD_HEAD, f, fields_len);
         err = AFX_ERR_INTERNAL_ERROR;
-        bool ran = ext_host()->airfrog_get(
+        bool ran = ext_host()->airfrog_cmd(
             req, AF_AIRFROG_CMD_HEAD + fields_len, reply, &result);
         if (ran) {
             err = AFX_OK;

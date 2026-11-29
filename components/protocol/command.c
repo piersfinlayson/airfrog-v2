@@ -988,6 +988,86 @@ static status_t restart(af_core_t *core, const af_platform_t *pf,
     return ST_OK;
 }
 
+static status_t set_status_led(const af_platform_t *pf, const uint8_t *p,
+                               size_t len) {
+    if (len != AF_SET_STATUS_LED_LEN) {
+        return ST_CLOSE;
+    }
+    uint16_t mode = af_get16(p + AF_SET_STATUS_LED_MODE_OFFSET);
+    if (mode > AF_STATUS_LED_MODE_ON) {
+        return ST_RANGE;
+    }
+    pf->status_led_set(pf->ctx, mode);
+    return ST_OK;
+}
+
+bool af_rgb_valid(uint16_t flags, uint32_t count) {
+    uint16_t all = AF_RGB_FLAG_CURRENT | AF_RGB_FLAG_BOOT;
+    return flags != 0 && (flags & ~all) == 0 && count >= 1 &&
+           count <= AF_RGB_MAX;
+}
+
+void af_rgb_boot_parse(const uint8_t *blob, size_t len, uint8_t *colours,
+                       uint16_t *count) {
+    memset(colours, 0, AF_RGB_COLOUR_LEN);
+    *count = 1;
+    if (len < 1 || blob[0] < 1 || blob[0] > AF_RGB_MAX ||
+        len != 1 + (size_t)blob[0] * AF_RGB_COLOUR_LEN) {
+        return;
+    }
+    memcpy(colours, blob + 1, len - 1);
+    *count = blob[0];
+}
+
+static size_t put_colours(uint8_t *p, uint16_t count, const uint8_t *colours) {
+    af_put16(p, count);
+    memcpy(p + 2, colours, (size_t)count * AF_RGB_COLOUR_LEN);
+    return 2 + (size_t)count * AF_RGB_COLOUR_LEN;
+}
+
+static size_t get_rgb(const af_platform_t *pf, uint8_t *r) {
+    // Kept off the HTTP server task's stack.
+    static af_rgb_t rgb;
+    memset(&rgb, 0, sizeof(rgb));
+    pf->rgb_get(pf->ctx, &rgb);
+    af_put16(r + AF_RGB_MAX_COUNT_OFFSET, AF_RGB_MAX);
+    size_t n = AF_RGB_COUNT_OFFSET;
+    n += put_colours(r + n, rgb.count, rgb.colours[0]);
+    n += put_colours(r + n, rgb.boot_count, rgb.boot[0]);
+    return n;
+}
+
+// The boot colours are stored first, so a failure leaves the current
+// colours as they were.
+static status_t set_rgb(const af_platform_t *pf, const uint8_t *p,
+                        size_t len) {
+    if (len < AF_SET_RGB_HEAD) {
+        return ST_CLOSE;
+    }
+    uint16_t flags = af_get16(p + AF_SET_RGB_FLAGS_OFFSET);
+    uint16_t count = af_get16(p + AF_SET_RGB_COUNT_OFFSET);
+    if (len != AF_SET_RGB_HEAD + (size_t)count * AF_RGB_COLOUR_LEN) {
+        return ST_CLOSE;
+    }
+    if (!af_rgb_valid(flags, count)) {
+        return ST_RANGE;
+    }
+    const uint8_t *colours = p + AF_SET_RGB_HEAD;
+    if (flags & AF_RGB_FLAG_BOOT) {
+        af_err_t err = pf->rgb_save_boot(pf->ctx, colours, count);
+        if (err == AF_ERR_NO_SPACE) {
+            return ST_NO_SPACE;
+        }
+        if (err != 0) {
+            return ST_INTERNAL;
+        }
+    }
+    if (flags & AF_RGB_FLAG_CURRENT) {
+        pf->rgb_set(pf->ctx, colours, count);
+    }
+    return ST_OK;
+}
+
 void af_command_closed(af_core_t *core, const void *conn,
                        const af_platform_t *pf) {
     if (core->ota.owner == conn) {
@@ -1033,6 +1113,9 @@ void af_command(af_core_t *core, const af_caller_t *caller,
     case AF_CMD_WIFI_AP_STOP:
     case AF_CMD_RESTART_CANCEL:
     case AF_CMD_GET_BOARDS:
+    case AF_CMD_GET_STATUS_LED:
+    case AF_CMD_LOCATE:
+    case AF_CMD_GET_RGB:
         if (n != 0) {
             st = ST_CLOSE;
         }
@@ -1124,6 +1207,23 @@ void af_command(af_core_t *core, const af_caller_t *caller,
         break;
     case AF_CMD_GET_BOARDS:
         result->len = pf->get_boards(pf->ctx, reply);
+        break;
+    case AF_CMD_GET_STATUS_LED:
+        af_put16(reply + AF_STATUS_LED_MODE_OFFSET,
+                 pf->status_led_get(pf->ctx));
+        result->len = AF_STATUS_LED_LEN;
+        break;
+    case AF_CMD_SET_STATUS_LED:
+        st = set_status_led(pf, p, n);
+        break;
+    case AF_CMD_LOCATE:
+        pf->locate(pf->ctx);
+        break;
+    case AF_CMD_GET_RGB:
+        result->len = get_rgb(pf, reply);
+        break;
+    case AF_CMD_SET_RGB:
+        st = set_rgb(pf, p, n);
         break;
     case AF_CMD_OTA_CONFIRM:
         if (n != 0) {

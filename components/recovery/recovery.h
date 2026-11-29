@@ -13,8 +13,8 @@
 
 #include "airfrog_awp.h"
 
-// The recovery partition's first 8 bytes: RECOVERY_SECTOR_MAGIC then the
-// Airfrog recovery setting, 0 disabled or 1 enabled, both 32-bit
+// The boot_settings partition's first 8 bytes: RECOVERY_SECTOR_MAGIC then the
+// Airfrog recovery setting, 0 off and any other value on, both 32-bit
 // little-endian.
 #define RECOVERY_SECTOR_MAGIC 0x43524641u
 #define RECOVERY_SECTOR_LEN 8u
@@ -40,7 +40,7 @@ uint32_t recovery_reason_word(recovery_reason_t reason);
 // In an app: reads the reason word from RTC memory and clears it.
 recovery_reason_t recovery_take_reason(void);
 
-// Whether a recovery sector's first RECOVERY_SECTOR_LEN bytes enable
+// Whether a boot_settings sector's first RECOVERY_SECTOR_LEN bytes enable
 // recovery. An erased or unrecognised sector doesn't.
 bool recovery_enabled(const uint8_t *sector);
 
@@ -104,6 +104,13 @@ recovery_step_t recovery_pattern_sample(recovery_pattern_t *p, bool j1_10,
 
 #define RECOVERY_HOLD_MS 10000u
 
+// The status LED's blinks: on and off for each half period, starting off.
+#define RECOVERY_SLOW_BLINK_MS 500u
+#define RECOVERY_FAST_BLINK_MS 100u
+// The fast blink at RECOVERY_HOLD_MS lasts at least this long from the start
+// of the settings erase.
+#define RECOVERY_ERASE_BLINK_MS 2000u
+
 typedef enum recovery_button {
     RECOVERY_BUTTON_WAIT,
     RECOVERY_BUTTON_RELEASED,
@@ -142,8 +149,8 @@ typedef enum recovery_boot {
 
 typedef struct recovery_io {
     void *ctx;
-    // Reads the recovery partition's first RECOVERY_SECTOR_LEN bytes. False
-    // when there is no recovery partition.
+    // Reads the boot_settings partition's first RECOVERY_SECTOR_LEN bytes.
+    // False when there is no boot_settings partition.
     bool (*read_sector)(void *ctx, uint8_t *buf);
     bool (*line)(void *ctx, recovery_line_t line);
     void (*hold_j1_10)(void *ctx, bool hold);
@@ -153,10 +160,13 @@ typedef struct recovery_io {
     void (*start_samples)(void *ctx);
     void (*wait_sample)(void *ctx);
     void (*sleep_ms)(void *ctx, uint32_t ms);
+    // Milliseconds since an arbitrary start. It may wrap.
+    uint32_t (*now_ms)(void *ctx);
     void (*feed_watchdog)(void *ctx);
-    // Erases the nvs, extensions and ext_values partitions, feeding the
-    // watchdog between blocks.
-    void (*erase_settings)(void *ctx);
+    // Erases the next block of the nvs, extensions and ext_values
+    // partitions. Returns false, erasing nothing, once they're all erased.
+    bool (*erase_block)(void *ctx);
+    void (*status_led)(void *ctx, bool on);
     void (*record)(void *ctx, recovery_reason_t reason);
 } recovery_io_t;
 

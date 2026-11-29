@@ -8,7 +8,10 @@
 use airfrog_fake::awp::Interface;
 use airfrog_fake::{Config, Device};
 
-use super::{TestConsole, Web, config, no_manifests, pbkdf2_sha256, run, run_with, test_public};
+use super::{
+    TestConsole, Web, config, flag, no_manifests, only_verbose, pbkdf2_sha256, run, run_with,
+    test_public,
+};
 use crate::ManifestSource;
 use crate::schema::text;
 
@@ -159,23 +162,26 @@ async fn the_check_reads_the_serial_hello() {
 async fn password_reset_sets_a_password_without_login_over_the_button_ap() {
     // The interface is checked on one connection, and the password sent on
     // a second.
-    let cfg = Config {
-        password: Some("Frogs123".into()),
-        interface: Interface::AP_BUTTON,
-        connections: 2,
-        ..config()
-    };
-    let r = run("password reset --new-password Toads456", cfg).await;
-    r.ok();
-    assert_eq!(r.lines, [text::password::SET]);
-    let (salt, key) = r.record.device.passwords[0];
-    let mut expected = [0; 32];
-    pbkdf2_sha256(b"Toads456", &salt, &mut expected);
-    assert_eq!(key, expected);
-    assert_eq!(
-        r.record.kinds(),
-        [airfrog_fake::awp::MessageType::AIRFROG_CMD.0]
-    );
+    for verbose in [false, true] {
+        let cfg = Config {
+            password: Some("Frogs123".into()),
+            interface: Interface::AP_BUTTON,
+            connections: 2,
+            ..config()
+        };
+        let line = format!("password reset --new-password Toads456{}", flag(verbose));
+        let r = run(&line, cfg).await;
+        r.ok();
+        assert_eq!(r.lines, only_verbose(verbose, text::password::SET));
+        let (salt, key) = r.record.device.passwords[0];
+        let mut expected = [0; 32];
+        pbkdf2_sha256(b"Toads456", &salt, &mut expected);
+        assert_eq!(key, expected);
+        assert_eq!(
+            r.record.kinds(),
+            [airfrog_fake::awp::MessageType::AIRFROG_CMD.0]
+        );
+    }
 }
 
 #[tokio::test]
@@ -216,11 +222,7 @@ async fn password_reset_prompts_twice_after_the_rule() {
     let r = run_with("password reset", cfg, console, no_manifests()).await;
     r.ok();
     let mut expected: Vec<&str> = text::password::RULE.lines().collect();
-    expected.extend([
-        text::password::NEW_PROMPT,
-        text::password::CONFIRM_PROMPT,
-        text::password::SET,
-    ]);
+    expected.extend([text::password::NEW_PROMPT, text::password::CONFIRM_PROMPT]);
     assert_eq!(r.lines, expected);
 }
 

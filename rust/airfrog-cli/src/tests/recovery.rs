@@ -9,7 +9,7 @@ use std::path::Path;
 use clap::Parser;
 use sha2::Digest;
 
-use super::airfrog::image;
+use super::airfrog::{image, mini_release};
 use super::{TestConsole, Web, no_manifests};
 use crate::recovery::{
     BACKUP_FILE, OneRom, RecoveryCommand, backup_len, failure, fill_settings, request, result,
@@ -512,6 +512,22 @@ async fn a_manifest_without_the_recovery_firmware_fails() {
         result.unwrap_err().to_string(),
         "Recovery firmware release not found."
     );
+}
+
+#[tokio::test]
+async fn reinstall_downloads_a_release() {
+    let web = Web::start();
+    mini_release(&web, &image(1, "0.4.0"));
+    let files = Files::new();
+    let cmd = format!(
+        "reinstall --model mini --recovery-firmware {} --onerom-backup {}",
+        files.path("recovery.bin"),
+        files.path("c64")
+    );
+    let mut onerom = FakeOneRom::new("fire-24-f", Some(layout::RESULT_DONE));
+    let (result, lines) = run(&cmd, &mut onerom, true, web.source()).await;
+    result.unwrap();
+    assert_eq!(lines[0], text::program::downloading("0.4.0"));
 }
 
 /// A local image of a model the schema has but hasn't released, here

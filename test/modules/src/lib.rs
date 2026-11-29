@@ -56,6 +56,10 @@
 //! - `O` SERVICE(2) OPERATION(2): replies 1 if Airfrog offers the operation,
 //!   otherwise 0
 //! - `k`: the network commands in `net.rs`
+//! - `j` MODE(2): sets the status LED override, replies the result
+//! - `J` FLAGS(2) COLOUR(3)...: sets the RGB LED colours, replies the result.
+//!   The completion notifies the client of `rgb` and the result.
+//! - `K` FLAGS(2) COLOUR(3)...: as `J` twice, replies both results
 //!
 //! A client that sent a command and disconnects is notified to every client
 //! as `gone` and its handle.
@@ -69,7 +73,7 @@ mod net;
 use core::ffi::CStr;
 
 use airfrog_ext_api::client::{self, Client};
-use airfrog_ext_api::{self as afx, Error, Module, awp, target, timer, value};
+use airfrog_ext_api::{self as afx, Error, Module, awp, led, target, timer, value};
 
 #[link(wasm_import_module = "afx")]
 unsafe extern "C" {
@@ -114,6 +118,7 @@ const TAG_DELETE: u32 = 3;
 const TAG_TICK: u32 = 4;
 const TAG_TARGET: u32 = 5;
 const TAG_BUSY: u32 = 6;
+const TAG_RGB: u32 = 7;
 
 static mut BUSY_MS: u32 = 0;
 
@@ -399,6 +404,24 @@ impl Module for Test {
                 reply(&[target::offers(service, operation) as u8]);
             }
             b'k' => net::command(arg),
+            b'j' => {
+                let mode = awp::StatusLedMode(afx::u16(arg).unwrap_or(0));
+                reply(&code(led::status_set(mode)));
+            }
+            b'J' | b'K' => {
+                self.client = c;
+                let flags = awp::RgbFlag(afx::u16(arg).unwrap_or(0));
+                let (colours, _) = arg.get(2..).unwrap_or(&[]).as_chunks::<3>();
+                let start = || code(led::rgb_set(flags, colours, TAG_RGB));
+                let mut out = [0u8; 8];
+                out[..4].copy_from_slice(&start());
+                if op == b'K' {
+                    out[4..].copy_from_slice(&start());
+                    reply(&out);
+                } else {
+                    reply(&out[..4]);
+                }
+            }
             _ => reply(b"?"),
         }
     }
@@ -434,6 +457,7 @@ impl Module for Test {
         let what: &[u8] = match tag {
             TAG_SAVE => b"saved",
             TAG_DELETE => b"deleted",
+            TAG_RGB => b"rgb",
             _ => return,
         };
         let mut out = [0u8; 11];

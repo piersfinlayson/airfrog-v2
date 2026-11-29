@@ -15,7 +15,7 @@ use onerom_config::mcu::Family;
 use onerom_config::pin::HeaderPin;
 use sha2::{Digest, Sha256};
 
-use crate::firmware::{model_names, read_firmware, release_image};
+use crate::firmware::{find_release, model_names, read_firmware, release_image};
 use crate::manifest::{FirmwareManifest, download_file, file_name, read_file};
 use crate::schema::recovery as layout;
 use crate::schema::{self, text};
@@ -339,7 +339,10 @@ async fn airfrog_image(
         .model
         .expect("clap requires --model without --firmware");
     let manifest = manifest.expect("read without --firmware");
-    let (version, signed) = release_image(ctx, manifest, args.version.as_deref(), number).await?;
+    let release = find_release(manifest, args.version.as_deref(), number)?;
+    ctx.console
+        .line(&text::program::downloading(&release.version));
+    let (version, signed) = release_image(release, number).await?;
     let image = signed.image;
     if image.len() > layout::IMAGE_MAX {
         let firmware = crate::manifest::airfrog_firmware(model_names(number).expect("parsed").0);

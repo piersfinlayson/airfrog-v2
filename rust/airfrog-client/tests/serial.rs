@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use airfrog_client::{
     Airfrog, AirfrogError, ExtensionFlags, Firmware, IdentifyFlag, Interface, LogLine, Operation,
-    SerialLines, SerialPort, Service, TargetInfo, TargetState,
+    RgbFlags, SerialLines, SerialPort, Service, StatusLedMode, TargetInfo, TargetState,
 };
 use airfrog_fake::awp::{ErrorCode, MessageType};
 use airfrog_fake::{Device, SerialDevice, Target};
@@ -375,4 +375,24 @@ async fn a_full_write_fits_in_the_longest_line() {
     // A write's fields are a 4-byte offset and the data.
     a.airfrog_cmd(5, &vec![0; 4 + max], TIMEOUT).await.unwrap();
     assert!(*longest.lock().unwrap() <= 8192);
+}
+
+#[tokio::test]
+async fn the_led_commands_work_over_serial() {
+    let (port, device) = firmware(Target::one_rom_running());
+    let a = connect(port).await;
+    a.set_status_led(StatusLedMode::OFF).await.unwrap();
+    assert_eq!(a.status_led().await.unwrap(), StatusLedMode::OFF);
+    a.locate().await.unwrap();
+    let flags = RgbFlags {
+        current: true,
+        boot: true,
+    };
+    a.set_rgb(flags, &[[1, 2, 3]]).await.unwrap();
+    let rgb = a.rgb().await.unwrap();
+    assert_eq!(
+        (rgb.colours, rgb.boot_colours),
+        (vec![[1, 2, 3]], vec![[1, 2, 3]])
+    );
+    assert_eq!(device.lock().unwrap().device.locates, 1);
 }

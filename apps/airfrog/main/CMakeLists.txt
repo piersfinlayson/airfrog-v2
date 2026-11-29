@@ -1,4 +1,4 @@
-set(srcs main.c button.c serial_task.c ota.c server.c settings.c target_task.c model.c)
+set(srcs main.c button.c leds.c serial_task.c ota.c server.c settings.c target_task.c model.c)
 set(includes .)
 if(CONFIG_AIRFROG_QEMU_ETHERNET)
     list(APPEND srcs qemu_eth.c)
@@ -82,6 +82,7 @@ idf_component_register(
         esp_driver_gpio
         esp_driver_uart
         esp_driver_i2c
+        esp_driver_rmt
         esp_eth
         esp_event
         esp_http_server
@@ -91,6 +92,7 @@ idf_component_register(
         esp_wifi
         extensions
         i2c
+        leds
         lwip
         nvs_flash
         pins

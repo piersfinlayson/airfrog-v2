@@ -7,7 +7,7 @@
 use airfrog_fake::{Config, Device, FakeExtension};
 use sha2::Digest;
 
-use super::{TestConsole, Web, config, run_with, signed_file};
+use super::{TestConsole, Web, config, flag, only_verbose, run_with, signed_file};
 use crate::schema::text;
 
 fn metadata(name: &str, version: &str, firmware: &[&str], ui: Option<&str>) -> serde_json::Value {
@@ -142,25 +142,26 @@ async fn list_displays_each_extension_with_its_note_and_state() {
 async fn install_downloads_checks_and_installs_with_the_tab_ticked() {
     let web = Web::start();
     repository(&web, &[("watchdog", &["1.3.0"], false, &[])]);
-    let r = run_with(
-        "extension install --extension watchdog",
-        config(),
-        TestConsole::default(),
-        web.source(),
-    )
-    .await;
-    r.ok();
-    assert_eq!(
-        r.lines,
-        [
-            text::extension::installing("watchdog", "1.3.0"),
+    for verbose in [false, true] {
+        let r = run_with(
+            &format!("extension install --extension watchdog{}", flag(verbose)),
+            config(),
+            TestConsole::default(),
+            web.source(),
+        )
+        .await;
+        r.ok();
+        let mut expected = vec![text::extension::installing("watchdog", "1.3.0")];
+        expected.extend(only_verbose(
+            verbose,
             text::extension::installed("watchdog", "1.3.0"),
-        ]
-    );
-    let ext = &r.record.device.extensions[0];
-    assert_eq!(ext.name, "watchdog");
-    // The fake checks the signature, so the flags show it was sent.
-    assert_eq!(ext.flags, airfrog_fake::awp::ExtensionFlag::TAB.0);
+        ));
+        assert_eq!(r.lines, expected);
+        let ext = &r.record.device.extensions[0];
+        assert_eq!(ext.name, "watchdog");
+        // The fake checks the signature, so a set flag means it was sent.
+        assert_eq!(ext.flags, airfrog_fake::awp::ExtensionFlag::TAB.0);
+    }
 }
 
 #[tokio::test]
@@ -234,7 +235,7 @@ async fn install_from_a_package_installs_the_image_for_this_airfrog_unsigned() {
         zip.finish().unwrap();
     }
     let r = run_with(
-        &format!("extension install --file {}", path.display()),
+        &format!("extension install --file {} --verbose", path.display()),
         button(config()),
         TestConsole::default(),
         super::no_manifests(),
@@ -263,7 +264,7 @@ async fn install_from_a_package_installs_the_image_for_this_airfrog_unsigned() {
     // A package of an installed extension replaces it, as Install from file
     // does.
     let r = run_with(
-        &format!("extension install --file {}", path.display()),
+        &format!("extension install --file {} --verbose", path.display()),
         button(with(vec![installed("hello", "0.2.0")])),
         TestConsole::default(),
         super::no_manifests(),
@@ -295,20 +296,28 @@ async fn install_from_a_signed_image_file_installs_over_the_station() {
     let path = dir.path().join("hello.bin");
     let m = metadata("hello", "0.3.0", &[], Some("https://example.com/ui/"));
     std::fs::write(&path, signed_file(&ext_image("hello", &m, 1, [2, 4, 5]))).unwrap();
-    let r = run_with(
-        &format!("extension install --file {}", path.display()),
-        config(),
-        TestConsole::default(),
-        super::no_manifests(),
-    )
-    .await;
-    r.ok();
-    assert_eq!(
-        r.lines.last().unwrap(),
-        &text::extension::installed("hello", "0.3.0")
-    );
-    let ext = &r.record.device.extensions[0];
-    assert_eq!(ext.flags, airfrog_fake::awp::ExtensionFlag::TAB.0);
+    for verbose in [false, true] {
+        let r = run_with(
+            &format!(
+                "extension install --file {}{}",
+                path.display(),
+                flag(verbose)
+            ),
+            config(),
+            TestConsole::default(),
+            super::no_manifests(),
+        )
+        .await;
+        r.ok();
+        let mut expected = vec![text::extension::installing("hello", "0.3.0")];
+        expected.extend(only_verbose(
+            verbose,
+            text::extension::installed("hello", "0.3.0"),
+        ));
+        assert_eq!(r.lines, expected);
+        let ext = &r.record.device.extensions[0];
+        assert_eq!(ext.flags, airfrog_fake::awp::ExtensionFlag::TAB.0);
+    }
 }
 
 #[tokio::test]
@@ -380,35 +389,38 @@ async fn update_installs_a_newer_version_and_reports_the_others() {
             ("clock", &["1.0.0"], false, &[]),
         ],
     );
-    let mut side = installed("hello", "0.3.0");
-    side.flags = airfrog_fake::awp::ExtensionFlag::UNSIGNED.0;
-    let cfg = with(vec![
-        installed("watchdog", "1.2.0"),
-        installed("notes", "0.2.0"),
-        installed("clock", "1.0.0"),
-        side,
-    ]);
-    let r = run_with(
-        "extension update --all",
-        cfg,
-        TestConsole::default(),
-        web.source(),
-    )
-    .await;
-    r.ok();
-    assert_eq!(
-        r.lines,
-        [
-            text::extension::updating("watchdog", "1.3.0"),
+    for verbose in [false, true] {
+        let mut side = installed("hello", "0.3.0");
+        side.flags = airfrog_fake::awp::ExtensionFlag::UNSIGNED.0;
+        let cfg = with(vec![
+            installed("watchdog", "1.2.0"),
+            installed("notes", "0.2.0"),
+            installed("clock", "1.0.0"),
+            side,
+        ]);
+        let r = run_with(
+            &format!("extension update --all{}", flag(verbose)),
+            cfg,
+            TestConsole::default(),
+            web.source(),
+        )
+        .await;
+        r.ok();
+        let mut expected = vec![text::extension::updating("watchdog", "1.3.0")];
+        expected.extend(only_verbose(
+            verbose,
             text::extension::updated("watchdog", "1.3.0"),
+        ));
+        expected.extend([
             text::extension::is_depublished("notes"),
             text::extension::up_to_date("clock"),
             text::extension::is_unsigned("hello"),
-        ]
-    );
-    let m: serde_json::Value =
-        serde_json::from_slice(&r.record.device.extensions[0].metadata).unwrap();
-    assert_eq!(m["version"], "1.3.0");
+        ]);
+        assert_eq!(r.lines, expected);
+        let m: serde_json::Value =
+            serde_json::from_slice(&r.record.device.extensions[0].metadata).unwrap();
+        assert_eq!(m["version"], "1.3.0");
+    }
 }
 
 #[tokio::test]
@@ -419,7 +431,7 @@ async fn update_reinstalls_a_module_built_for_another_wamr_version() {
     old.wasm_state = airfrog_fake::awp::WasmState::NOT_STARTED.0;
     old.wasm_reason = airfrog_fake::awp::WasmReason::OTHER_WAMR_VERSION.0;
     let r = run_with(
-        "extension update --extension watchdog",
+        "extension update --extension watchdog --verbose",
         with(vec![old]),
         TestConsole::default(),
         web.source(),
@@ -428,6 +440,39 @@ async fn update_reinstalls_a_module_built_for_another_wamr_version() {
     r.ok();
     assert_eq!(r.lines[1], text::extension::updated("watchdog", "1.2.0"));
     assert_eq!(r.record.device.extensions[0].wasm_reason, 0);
+}
+
+/// NO_SPACE from EXT_FINISH with every extension slot used, and from
+/// EXT_BEGIN without a free region large enough.
+#[tokio::test]
+async fn install_and_update_fail_when_airfrog_doesnt_have_space() {
+    let web = Web::start();
+    repository(&web, &[("watchdog", &["1.3.0"], false, &[])]);
+    let full = (0..airfrog_fake::awp::EXTENSIONS_MAX)
+        .map(|i| installed(&format!("ext{i}"), "1.0.0"))
+        .collect();
+    let r = run_with(
+        "extension install --extension watchdog",
+        with(full),
+        TestConsole::default(),
+        web.source(),
+    )
+    .await;
+    assert_eq!(r.failure(), text::extension::NO_SPACE);
+
+    let mut cfg = with(vec![installed("watchdog", "1.2.0")]);
+    cfg.device.ext_free = Some(1);
+    let r = run_with(
+        "extension update --extension watchdog",
+        cfg,
+        TestConsole::default(),
+        web.source(),
+    )
+    .await;
+    assert_eq!(r.failure(), text::extension::NO_SPACE);
+    let m: serde_json::Value =
+        serde_json::from_slice(&r.record.device.extensions[0].metadata).unwrap();
+    assert_eq!(m["version"], "1.2.0");
 }
 
 #[tokio::test]
@@ -454,16 +499,19 @@ async fn update_and_remove_fail_for_an_extension_not_installed() {
 
 #[tokio::test]
 async fn remove_removes_without_a_prompt() {
-    let r = run_with(
-        "extension remove --extension watchdog",
-        with(vec![installed("watchdog", "1.2.0")]),
-        TestConsole::default(),
-        super::no_manifests(),
-    )
-    .await;
-    r.ok();
-    assert_eq!(r.lines, [text::extension::removed("watchdog")]);
-    assert!(r.record.device.extensions.is_empty());
+    for verbose in [false, true] {
+        let r = run_with(
+            &format!("extension remove --extension watchdog{}", flag(verbose)),
+            with(vec![installed("watchdog", "1.2.0")]),
+            TestConsole::default(),
+            super::no_manifests(),
+        )
+        .await;
+        r.ok();
+        let removed = text::extension::removed("watchdog");
+        assert_eq!(r.lines, only_verbose(verbose, removed));
+        assert!(r.record.device.extensions.is_empty());
+    }
 }
 
 #[tokio::test]

@@ -13,6 +13,7 @@
 #include "sha256.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "leds.h"
 #include "wifi.h"
 
 static const char *TAG = "ota";
@@ -121,6 +122,7 @@ static af_ota_result_t result(const char *what, esp_err_t err) {
 
 af_ota_result_t ota_write(void *ctx, const uint8_t *data, size_t len) {
     (void)ctx;
+    leds_firmware_update(true);
     return result("write", esp_ota_write(handle, data, len));
 }
 
@@ -134,6 +136,7 @@ af_ota_result_t ota_finish(void *ctx) {
     if (r == AF_OTA_OK) {
         ESP_LOGI(TAG, "New firmware written. Restarting");
     } else {
+        leds_firmware_update(false);
         wifi_hold_rescan(false);
     }
     return r;
@@ -142,6 +145,7 @@ af_ota_result_t ota_finish(void *ctx) {
 void ota_abort(void *ctx) {
     (void)ctx;
     esp_ota_abort(handle);
+    leds_firmware_update(false);
     wifi_hold_rescan(false);
 }
 

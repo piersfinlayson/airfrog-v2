@@ -41,6 +41,7 @@ typedef enum ext_export {
 
 typedef struct ext_values_op ext_values_op_t;
 typedef struct ext_target_op ext_target_op_t;
+typedef struct ext_rgb_op ext_rgb_op_t;
 
 typedef struct ext_module {
     // Unique while Airfrog runs, so a stale reference finds nothing.
@@ -62,6 +63,8 @@ typedef struct ext_module {
     ext_values_op_t *values_op;
     // The target command or IDENTIFY in progress, or NULL.
     ext_target_op_t *target_op;
+    // The afx_rgb_set() in progress, or NULL.
+    ext_rgb_op_t *rgb_op;
     // afx_release() was called while a target command under the claim ran.
     // The claim ends when the command completes.
     bool release_due;
@@ -89,6 +92,7 @@ extern const ext_api_t ext_api_values;
 extern const ext_api_t ext_api_airfrog;
 extern const ext_api_t ext_api_target;
 extern const ext_api_t ext_api_net;
+extern const ext_api_t ext_api_leds;
 
 // The module whose callback called the native.
 ext_module_t *ext_module(wasm_exec_env_t env);

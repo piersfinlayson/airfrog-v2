@@ -7,13 +7,16 @@
 
 #include <string.h>
 
+#include "driver/gpio.h"
 #include "esp_image_format.h"
 #include "esp_log.h"
 #include "esp_partition.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "i2c_bus.h"
+#include "pins.h"
 #include "recovery.h"
 #include "request.h"
 
@@ -125,6 +128,30 @@ static bool flash_erase_settings(void *ctx) {
     return ok;
 }
 
+static bool led_on;
+
+static void toggle_led(void *arg) {
+    (void)arg;
+    led_on = !led_on;
+    gpio_set_level(PIN_STATUS_LED, !led_on);
+}
+
+// The fast blink until the restart. The bootloader left the status LED lit.
+static void flash_action_started(void *ctx) {
+    (void)ctx;
+    const gpio_config_t config = {
+        .pin_bit_mask = 1ull << PIN_STATUS_LED,
+        .mode = GPIO_MODE_OUTPUT,
+    };
+    gpio_set_level(PIN_STATUS_LED, 1);
+    gpio_config(&config);
+    const esp_timer_create_args_t args = {.callback = toggle_led, .name = "status_led"};
+    esp_timer_handle_t timer;
+    if (esp_timer_create(&args, &timer) == ESP_OK) {
+        esp_timer_start_periodic(timer, RECOVERY_FAST_BLINK_MS * 1000u);
+    }
+}
+
 static void flash_log(void *ctx, const char *line) {
     (void)ctx;
     ESP_LOGI(TAG, "%s", line);
@@ -137,6 +164,7 @@ static const request_flash_t flash = {
     .verify = flash_verify,
     .select = flash_select,
     .erase_settings = flash_erase_settings,
+    .action_started = flash_action_started,
     .log = flash_log,
 };
 

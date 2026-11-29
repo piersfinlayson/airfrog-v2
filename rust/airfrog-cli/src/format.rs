@@ -4,7 +4,14 @@
 
 //! How values are displayed.
 
-use crate::Console;
+use crate::{Console, Context};
+
+/// Displays `line` only with `--verbose`.
+pub(crate) fn verbose_line(ctx: &mut Context<'_>, line: &str) {
+    if ctx.verbose {
+        ctx.console.line(line);
+    }
+}
 
 /// Displays `title`, then each row as `  Label: value` with the values
 /// aligned.

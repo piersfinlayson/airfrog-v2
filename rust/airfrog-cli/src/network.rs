@@ -16,7 +16,7 @@ use crate::args::{
     ApModeUpdateArgs, HostAliasItemArgs, HostnameUpdateArgs, PasswordSetArgs, WebsiteArgs,
     WifiJoinArgs, WifiUpdateArgs, ap_password_valid, wifi_password_invalid,
 };
-use crate::format::block;
+use crate::format::{block, verbose_line};
 use crate::schema::{PASSWORD_MIN, text};
 use crate::select::{Session, connect, connect_without_login};
 use crate::{Context, Error};
@@ -126,7 +126,7 @@ pub(crate) async fn cmd_wifi_update(
         .set_settings(&settings)
         .await
         .map_err(|e| s.fail(e))?;
-    ctx.console.line(text::wifi::SAVED);
+    verbose_line(ctx, text::wifi::SAVED);
     Ok(())
 }
 
@@ -266,7 +266,7 @@ pub(crate) async fn cmd_ap_off(ctx: &mut Context<'_>) -> Result<(), Error> {
         return Err(Error::message(text::ap_mode::NOT_JOINED));
     }
     s.airfrog.wifi_ap_stop().await.map_err(|e| s.fail(e))?;
-    ctx.console.line(text::ap_mode::STOPPED);
+    verbose_line(ctx, text::ap_mode::STOPPED);
     Ok(())
 }
 
@@ -412,7 +412,7 @@ pub(crate) async fn cmd_password_reset(
             AirfrogError::NotPermitted => not_permitted(),
             e => s.fail(e),
         })?;
-    ctx.console.line(text::password::SET);
+    verbose_line(ctx, text::password::SET);
     Ok(())
 }
 
@@ -434,7 +434,7 @@ pub(crate) async fn cmd_password_set(
         .set_password(Some(&password))
         .await
         .map_err(|e| s.fail(e))?;
-    ctx.console.line(text::password::SET);
+    verbose_line(ctx, text::password::SET);
     Ok(())
 }
 
@@ -448,7 +448,7 @@ pub(crate) async fn cmd_password_remove(ctx: &mut Context<'_>) -> Result<(), Err
         return Ok(());
     }
     s.airfrog.set_password(None).await.map_err(|e| s.fail(e))?;
-    ctx.console.line(text::password::REMOVED);
+    verbose_line(ctx, text::password::REMOVED);
     Ok(())
 }
 
@@ -483,8 +483,8 @@ pub(crate) async fn host_alias(
         s.airfrog.remove_host_alias(alias).await
     };
     match result {
-        Ok(()) if add => ctx.console.line(&text::host_alias::added(alias)),
-        Ok(()) => ctx.console.line(&text::host_alias::removed(alias)),
+        Ok(()) if add => verbose_line(ctx, &text::host_alias::added(alias)),
+        Ok(()) => verbose_line(ctx, &text::host_alias::removed(alias)),
         Err(e) if e.exists() => return Err(Error::message(text::host_alias::exists(alias))),
         Err(e) if e.no_entry() => {
             return Err(Error::message(text::host_alias::not_present(alias)));
@@ -575,8 +575,8 @@ pub(crate) async fn authorised_website(
         s.airfrog.remove_authorised_website(website).await
     };
     match result {
-        Ok(()) if add => ctx.console.line(&text::website::added(&site)),
-        Ok(()) => ctx.console.line(&text::website::removed(&site)),
+        Ok(()) if add => verbose_line(ctx, &text::website::added(&site)),
+        Ok(()) => verbose_line(ctx, &text::website::removed(&site)),
         Err(AirfrogError::OutOfRange) => {
             return Err(Error::message(text::website::invalid(&site)));
         }

@@ -43,8 +43,8 @@ mod target;
 
 pub use command::{
     BOOT_WINDOW_AUTOMATIC, BOOT_WINDOW_MAX, Board, Extension, ExtensionFlags, ExtensionImage,
-    FwInfo, HwInfo, Interface, Network, RESCAN_MIN, RESCAN_THRESHOLD_MAX, ScanState, Security,
-    SetWifiSta, Settings, StaReason, StaState, StaticIp, WasmState, WifiAp, WifiSta,
+    FwInfo, HwInfo, Interface, Network, RESCAN_MIN, RESCAN_THRESHOLD_MAX, Rgb, RgbFlags, ScanState,
+    Security, SetWifiSta, Settings, StaReason, StaState, StaticIp, WasmState, WifiAp, WifiSta,
 };
 pub use error::AirfrogError;
 pub use schema::{
@@ -53,7 +53,8 @@ pub use schema::{
     WIFI_PASSWORD_MAX, WIFI_PASSWORD_MIN,
 };
 pub use schema::{
-    Firmware, IdentifyFlag, IdentifyResult, Operation, PinLevel, Service, TargetState,
+    Firmware, IdentifyFlag, IdentifyResult, Operation, PinLevel, Service, StatusLedMode,
+    TargetState,
 };
 pub use serial::{LogLine, SerialLines, SerialPort};
 pub use target::{ResetPins, TargetInfo};

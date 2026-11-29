@@ -5,7 +5,8 @@
 //! airfrog-client against the fake Airfrog.
 
 use airfrog_client::{
-    Airfrog, AirfrogError, ExtensionFlags, Interface, Operation, PinLevel, ResetPins, Service,
+    Airfrog, AirfrogError, ExtensionFlags, Interface, Operation, PinLevel, ResetPins, RgbFlags,
+    Service, StatusLedMode,
 };
 use airfrog_fake::awp::{self, CloseCode, MessageType};
 use airfrog_fake::{Config, Device, Fake, Target};
@@ -930,4 +931,196 @@ async fn fw_info_reads_the_running_images_sha256_and_commit() {
     assert_eq!(fw.version_text(), "0.3.0");
     assert_eq!(fw.sha256, [7; 32]);
     assert_eq!(fw.commit, "abcdef12");
+}
+
+#[tokio::test]
+async fn the_status_led_override_is_set_read_and_cleared() {
+    let f = fake(Config::default());
+    let airfrog = Airfrog::connect(f.host(), None).await.unwrap();
+    assert_eq!(airfrog.status_led().await.unwrap(), StatusLedMode::AUTO);
+    airfrog.set_status_led(StatusLedMode::ON).await.unwrap();
+    assert_eq!(airfrog.status_led().await.unwrap(), StatusLedMode::ON);
+    airfrog.set_status_led(StatusLedMode::OFF).await.unwrap();
+    assert_eq!(airfrog.status_led().await.unwrap(), StatusLedMode::OFF);
+    airfrog.set_status_led(StatusLedMode::AUTO).await.unwrap();
+    assert_eq!(airfrog.status_led().await.unwrap(), StatusLedMode::AUTO);
+}
+
+#[tokio::test]
+async fn a_status_led_mode_without_a_name_is_out_of_range() {
+    let f = fake(Config::default());
+    let airfrog = Airfrog::connect(f.host(), None).await.unwrap();
+    let e = airfrog.set_status_led(StatusLedMode(3)).await.unwrap_err();
+    assert_eq!(e, AirfrogError::OutOfRange);
+    drop(airfrog);
+    assert_eq!(f.finish().device.status_led, StatusLedMode::AUTO.0);
+}
+
+#[tokio::test]
+async fn locate_is_sent() {
+    let f = fake(Config::default());
+    let airfrog = Airfrog::connect(f.host(), None).await.unwrap();
+    airfrog.locate().await.unwrap();
+    airfrog.locate().await.unwrap();
+    drop(airfrog);
+    assert_eq!(f.finish().device.locates, 2);
+}
+
+#[tokio::test]
+async fn the_status_led_disabled_setting_is_saved_with_the_others() {
+    let f = fake(Config {
+        device: Device {
+            settings_flags: awp::SettingsFlag::RECOVERY.0,
+            ..Device::default()
+        },
+        ..Config::default()
+    });
+    let airfrog = Airfrog::connect(f.host(), None).await.unwrap();
+    let mut settings = airfrog.settings().await.unwrap();
+    assert!(!settings.status_led_disabled);
+    settings.status_led_disabled = true;
+    airfrog.set_settings(&settings).await.unwrap();
+    let settings = airfrog.settings().await.unwrap();
+    assert!(settings.status_led_disabled && settings.recovery);
+    assert_eq!(settings.other_flags, 0);
+    drop(airfrog);
+    assert_eq!(
+        f.finish().device.settings_flags,
+        awp::SettingsFlag::RECOVERY.0 | awp::SettingsFlag::STATUS_LED_DISABLED.0
+    );
+}
+
+const CURRENT: RgbFlags = RgbFlags {
+    current: true,
+    boot: false,
+};
+const BOOT: RgbFlags = RgbFlags {
+    current: false,
+    boot: true,
+};
+const BOTH: RgbFlags = RgbFlags {
+    current: true,
+    boot: true,
+};
+
+#[tokio::test]
+async fn get_rgb_reads_one_colour_off_for_each_set_at_first() {
+    let f = fake(Config::default());
+    let airfrog = Airfrog::connect(f.host(), None).await.unwrap();
+    let rgb = airfrog.rgb().await.unwrap();
+    assert_eq!(rgb.max_count, airfrog_fake::RGB_MAX_COUNT);
+    assert_eq!(rgb.colours, [[0, 0, 0]]);
+    assert_eq!(rgb.boot_colours, [[0, 0, 0]]);
+}
+
+/// The count is the most LEDs set, and LEDs after those set keep their
+/// colours.
+#[tokio::test]
+async fn set_rgb_sets_the_first_leds_and_keeps_the_rest() {
+    let f = fake(Config::default());
+    let airfrog = Airfrog::connect(f.host(), None).await.unwrap();
+    let (red, green, blue) = ([255, 0, 0], [0, 255, 0], [0, 0, 255]);
+    airfrog.set_rgb(CURRENT, &[red, green, blue]).await.unwrap();
+    airfrog.set_rgb(CURRENT, &[blue]).await.unwrap();
+    let rgb = airfrog.rgb().await.unwrap();
+    assert_eq!(rgb.colours, [blue, green, blue]);
+    assert_eq!(rgb.boot_colours, [[0, 0, 0]]);
+}
+
+#[tokio::test]
+async fn set_rgb_stores_the_boot_colours_only_with_boot() {
+    let f = fake(Config::default());
+    let airfrog = Airfrog::connect(f.host(), None).await.unwrap();
+    let colours = [[1, 2, 3], [4, 5, 6]];
+    airfrog.set_rgb(BOOT, &colours).await.unwrap();
+    let rgb = airfrog.rgb().await.unwrap();
+    assert_eq!(rgb.colours, [[0, 0, 0]]);
+    assert_eq!(rgb.boot_colours, colours);
+    airfrog.set_rgb(BOTH, &[[7, 8, 9]]).await.unwrap();
+    let rgb = airfrog.rgb().await.unwrap();
+    assert_eq!(rgb.colours, [[7, 8, 9]]);
+    assert_eq!(rgb.boot_colours, [[7, 8, 9]]);
+}
+
+/// The boot colours are stored first, so a failure leaves the current
+/// colours unchanged.
+#[tokio::test]
+async fn a_failure_to_store_the_boot_colours_sets_nothing() {
+    for (code, error) in [
+        (awp::ErrorCode::NO_SPACE, AirfrogError::NoSpace),
+        (
+            awp::ErrorCode::INTERNAL_ERROR,
+            AirfrogError::Code(awp::ErrorCode::INTERNAL_ERROR.0),
+        ),
+    ] {
+        let f = fake(Config {
+            device: Device {
+                rgb_boot_error: Some(code),
+                ..Device::default()
+            },
+            ..Config::default()
+        });
+        let airfrog = Airfrog::connect(f.host(), None).await.unwrap();
+        let e = airfrog.set_rgb(BOTH, &[[1, 2, 3]]).await.unwrap_err();
+        assert_eq!(e, error);
+        let rgb = airfrog.rgb().await.unwrap();
+        assert_eq!(rgb.colours, [[0, 0, 0]]);
+        assert_eq!(rgb.boot_colours, [[0, 0, 0]]);
+    }
+}
+
+#[tokio::test]
+async fn set_rgb_out_of_range() {
+    let f = fake(Config::default());
+    let airfrog = Airfrog::connect(f.host(), None).await.unwrap();
+    let max = usize::from(airfrog_fake::RGB_MAX_COUNT);
+    for (flags, count) in [
+        (RgbFlags::default(), 1),
+        (CURRENT, 0),
+        (BOOT, 0),
+        (BOTH, 0),
+        (CURRENT, max + 1),
+        (BOOT, max + 1),
+    ] {
+        let e = airfrog
+            .set_rgb(flags, &vec![[1, 1, 1]; count])
+            .await
+            .unwrap_err();
+        assert_eq!(e, AirfrogError::OutOfRange, "{flags:?} with {count}");
+    }
+    // A reserved flag.
+    let mut fields = 0x0005u16.to_le_bytes().to_vec();
+    fields.extend_from_slice(&1u16.to_le_bytes());
+    fields.extend_from_slice(&[1, 1, 1]);
+    let e = airfrog
+        .airfrog_cmd(awp::Command::SET_RGB.0, &fields, Duration::from_secs(1))
+        .await
+        .unwrap_err();
+    assert_eq!(e, AirfrogError::OutOfRange);
+    airfrog
+        .set_rgb(CURRENT, &vec![[1, 1, 1]; max])
+        .await
+        .unwrap();
+    assert_eq!(airfrog.rgb().await.unwrap().colours.len(), max);
+}
+
+/// A restart clears the override and sets the LEDs to the boot colours.
+#[tokio::test]
+async fn a_restart_clears_the_override_and_applies_the_boot_colours() {
+    let f = fake(Config {
+        connections: 2,
+        ..Config::default()
+    });
+    let airfrog = Airfrog::connect(f.host(), None).await.unwrap();
+    airfrog.set_status_led(StatusLedMode::ON).await.unwrap();
+    airfrog
+        .set_rgb(BOOT, &[[1, 2, 3], [4, 5, 6]])
+        .await
+        .unwrap();
+    airfrog.set_rgb(CURRENT, &[[9; 3]; 3]).await.unwrap();
+    airfrog.restart(true).await.unwrap();
+    drop(airfrog);
+    let airfrog = Airfrog::connect(f.host(), None).await.unwrap();
+    assert_eq!(airfrog.status_led().await.unwrap(), StatusLedMode::AUTO);
+    assert_eq!(airfrog.rgb().await.unwrap().colours, [[1, 2, 3], [4, 5, 6]]);
 }

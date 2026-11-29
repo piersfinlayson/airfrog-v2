@@ -332,6 +332,11 @@ impl Command {
     pub const ADD_HOST_ALIAS: Self = Self(0x22);
     pub const REMOVE_HOST_ALIAS: Self = Self(0x23);
     pub const SET_WIFI_AP: Self = Self(0x24);
+    pub const GET_STATUS_LED: Self = Self(0x25);
+    pub const SET_STATUS_LED: Self = Self(0x26);
+    pub const LOCATE: Self = Self(0x27);
+    pub const GET_RGB: Self = Self(0x28);
+    pub const SET_RGB: Self = Self(0x29);
 
     /// Every value with a name.
     pub const ALL: &[Self] = &[
@@ -371,6 +376,11 @@ impl Command {
         Self::ADD_HOST_ALIAS,
         Self::REMOVE_HOST_ALIAS,
         Self::SET_WIFI_AP,
+        Self::GET_STATUS_LED,
+        Self::SET_STATUS_LED,
+        Self::LOCATE,
+        Self::GET_RGB,
+        Self::SET_RGB,
     ];
 
     /// The value's name, or `None` for a value without one.
@@ -412,6 +422,11 @@ impl Command {
             0x22 => Some("ADD_HOST_ALIAS"),
             0x23 => Some("REMOVE_HOST_ALIAS"),
             0x24 => Some("SET_WIFI_AP"),
+            0x25 => Some("GET_STATUS_LED"),
+            0x26 => Some("SET_STATUS_LED"),
+            0x27 => Some("LOCATE"),
+            0x28 => Some("GET_RGB"),
+            0x29 => Some("SET_RGB"),
             _ => None,
         }
     }
@@ -842,15 +857,70 @@ pub struct SettingsFlag(pub u16);
 impl SettingsFlag {
     pub const RECOVERY: Self = Self(0x0001);
     pub const WIFI_POWER_SAVE: Self = Self(0x0002);
+    pub const STATUS_LED_DISABLED: Self = Self(0x0004);
 
     /// Every value with a name.
-    pub const ALL: &[Self] = &[Self::RECOVERY, Self::WIFI_POWER_SAVE];
+    pub const ALL: &[Self] = &[
+        Self::RECOVERY,
+        Self::WIFI_POWER_SAVE,
+        Self::STATUS_LED_DISABLED,
+    ];
 
     /// The value's name, or `None` for a value without one.
     pub const fn name(self) -> Option<&'static str> {
         match self.0 {
             0x0001 => Some("RECOVERY"),
             0x0002 => Some("WIFI_POWER_SAVE"),
+            0x0004 => Some("STATUS_LED_DISABLED"),
+            _ => None,
+        }
+    }
+}
+
+/// GET_STATUS_LED's and SET_STATUS_LED's mode.
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct StatusLedMode(pub u16);
+
+impl StatusLedMode {
+    /// No override.
+    pub const AUTO: Self = Self(0);
+    pub const OFF: Self = Self(1);
+    pub const ON: Self = Self(2);
+
+    /// Every value with a name.
+    pub const ALL: &[Self] = &[Self::AUTO, Self::OFF, Self::ON];
+
+    /// The value's name, or `None` for a value without one.
+    pub const fn name(self) -> Option<&'static str> {
+        match self.0 {
+            0 => Some("AUTO"),
+            1 => Some("OFF"),
+            2 => Some("ON"),
+            _ => None,
+        }
+    }
+}
+
+/// SET_RGB's flags.
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct RgbFlag(pub u16);
+
+impl RgbFlag {
+    /// Set the current RGB LED colours.
+    pub const CURRENT: Self = Self(0x0001);
+    /// Store the boot colours.
+    pub const BOOT: Self = Self(0x0002);
+
+    /// Every value with a name.
+    pub const ALL: &[Self] = &[Self::CURRENT, Self::BOOT];
+
+    /// The value's name, or `None` for a value without one.
+    pub const fn name(self) -> Option<&'static str> {
+        match self.0 {
+            0x0001 => Some("CURRENT"),
+            0x0002 => Some("BOOT"),
             _ => None,
         }
     }
@@ -1053,7 +1123,7 @@ pub struct WasmReason(pub u16);
 
 impl WasmReason {
     pub const NONE: Self = Self(0);
-    pub const RAN_TOO_LONG: Self = Self(1);
+    pub const TIMED_OUT: Self = Self(1);
     pub const CRASHED: Self = Self(2);
     pub const NOT_ENOUGH_MEMORY: Self = Self(3);
     /// Built for another WAMR version.
@@ -1067,7 +1137,7 @@ impl WasmReason {
     /// Every value with a name.
     pub const ALL: &[Self] = &[
         Self::NONE,
-        Self::RAN_TOO_LONG,
+        Self::TIMED_OUT,
         Self::CRASHED,
         Self::NOT_ENOUGH_MEMORY,
         Self::OTHER_WAMR_VERSION,
@@ -1080,7 +1150,7 @@ impl WasmReason {
     pub const fn name(self) -> Option<&'static str> {
         match self.0 {
             0 => Some("NONE"),
-            1 => Some("RAN_TOO_LONG"),
+            1 => Some("TIMED_OUT"),
             2 => Some("CRASHED"),
             3 => Some("NOT_ENOUGH_MEMORY"),
             4 => Some("OTHER_WAMR_VERSION"),
@@ -1312,6 +1382,30 @@ pub const SETTINGS_WIFI_RESCAN_S_OFFSET: usize = 12;
 pub const SETTINGS_WIFI_RESCAN_DB_OFFSET: usize = 16;
 pub const SETTINGS_RESERVED_OFFSET: usize = 18;
 pub const SETTINGS_LEN: usize = 20;
+
+// GET_STATUS_LED's response.
+pub const STATUS_LED_MODE_OFFSET: usize = 0;
+pub const STATUS_LED_LEN: usize = 2;
+
+// SET_STATUS_LED's fields.
+pub const SET_STATUS_LED_MODE_OFFSET: usize = 0;
+pub const SET_STATUS_LED_LEN: usize = 2;
+
+// GET_RGB's response.
+pub const RGB_MAX_COUNT_OFFSET: usize = 0;
+pub const RGB_COUNT_OFFSET: usize = 2;
+pub const RGB_HEAD: usize = 4;
+
+// A colour of GET_RGB and SET_RGB.
+pub const RGB_COLOUR_RED_OFFSET: usize = 0;
+pub const RGB_COLOUR_GREEN_OFFSET: usize = 1;
+pub const RGB_COLOUR_BLUE_OFFSET: usize = 2;
+pub const RGB_COLOUR_LEN: usize = 3;
+
+// SET_RGB's fields.
+pub const SET_RGB_FLAGS_OFFSET: usize = 0;
+pub const SET_RGB_COUNT_OFFSET: usize = 2;
+pub const SET_RGB_HEAD: usize = 4;
 
 // OTA_BEGIN's fields.
 pub const OTA_BEGIN_SIZE_OFFSET: usize = 0;

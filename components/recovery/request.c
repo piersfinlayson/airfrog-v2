@@ -260,6 +260,7 @@ request_outcome_t request_run(const af_bus_t *const *buses, int n,
             af_put32(header + AF_RECOVERY_REQUEST_RESULT_ADDR_OFFSET, AF_RECOVERY_RESULT_ADDR);
         } else if (header[AF_RECOVERY_REQUEST_ACTION_OFFSET] == REQUEST_ERASE_SETTINGS) {
             flash->log(flash->ctx, "Erasing settings");
+            flash->action_started(flash->ctx);
             if (flash->erase_settings(flash->ctx)) {
                 res = REQUEST_DONE;
             } else {
@@ -268,6 +269,7 @@ request_outcome_t request_run(const af_bus_t *const *buses, int n,
             }
         } else {
             flash->log(flash->ctx, "Reinstalling firmware");
+            flash->action_started(flash->ctx);
             res = reinstall(header, model);
         }
     }

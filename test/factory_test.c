@@ -49,6 +49,8 @@ static bool begin_ok, verify_ok, select_ok, erase_ok;
 // A write at this offset fails.
 static uint32_t write_fails_at;
 static int begins, verifies, selects, erases, writes;
+// action_started() calls, and the slot and settings erases before the first.
+static int starts, begins_at_start, erases_at_start;
 // Every line logged since setup(), each ended by a newline.
 static char logged[4096];
 
@@ -195,6 +197,14 @@ static bool fl_erase(void *ctx) {
     return erase_ok;
 }
 
+static void fl_started(void *ctx) {
+    (void)ctx;
+    if (starts++ == 0) {
+        begins_at_start = begins;
+        erases_at_start = erases;
+    }
+}
+
 static void fl_log(void *ctx, const char *line) {
     (void)ctx;
     size_t used = strlen(logged);
@@ -219,6 +229,7 @@ static const request_flash_t flash = {
     .verify = fl_verify,
     .select = fl_select,
     .erase_settings = fl_erase,
+    .action_started = fl_started,
     .log = fl_log,
 };
 
@@ -270,6 +281,7 @@ static void setup(void) {
     begin_ok = verify_ok = select_ok = erase_ok = true;
     write_fails_at = UINT32_MAX;
     begins = verifies = selects = erases = writes = 0;
+    starts = begins_at_start = erases_at_start = 0;
     logged[0] = 0;
     oricp_init(&dev, &dev_ops);
 }
@@ -538,6 +550,54 @@ static void test_deadline(void) {
     CHECK(was_logged("Request took longer than 120 s"));
     CHECK(begins == 1 && selects == 0);
     check_result(REQUEST_ONEROM_UNREADABLE);
+}
+
+// The fast blink starts once, before the slot or the settings are erased,
+// when the request is a valid one.
+static void test_action_started(void) {
+    request_result_t res;
+    setup();
+    request(REQUEST_REINSTALL, 5000, MODEL);
+    CHECK(run(&res) == REQUEST_RAN && res == REQUEST_DONE);
+    CHECK(starts == 1 && begins_at_start == 0);
+
+    setup();
+    request(REQUEST_ERASE_SETTINGS, 0, 0);
+    CHECK(run(&res) == REQUEST_RAN && res == REQUEST_DONE);
+    CHECK(starts == 1 && erases_at_start == 0);
+
+    // A reinstall that fails before the slot is erased has started.
+    setup();
+    request(REQUEST_REINSTALL, 5000, MODEL + 1);
+    CHECK(run(&res) == REQUEST_RAN && res == REQUEST_WRONG_MODEL);
+    CHECK(starts == 1);
+
+    // Not found, not a request, not valid, or not read: the status LED stays
+    // lit.
+    setup();
+    request(REQUEST_ERASE_SETTINGS, 0, 0);
+    const af_bus_t *buses[2] = {&wrong, &wrong};
+    CHECK(request_run(buses, 2, &flash, MODEL, &res) == REQUEST_NOT_FOUND);
+    CHECK(starts == 0);
+
+    setup();
+    request(REQUEST_REINSTALL, 5000, MODEL);
+    header()[0] = 'X';
+    CHECK(run(&res) == REQUEST_NONE);
+    CHECK(starts == 0);
+
+    setup();
+    request(REQUEST_ERASE_SETTINGS, 0, 0);
+    header()[AF_RECOVERY_REQUEST_VERSION_OFFSET] = 2;
+    CHECK(run(&res) == REQUEST_RAN && res == REQUEST_HEADER_INVALID);
+    CHECK(starts == 0);
+
+    setup();
+    request(REQUEST_ERASE_SETTINGS, 0, 0);
+    fail_from = 1;
+    fail_count = 4 * 3;
+    CHECK(run(&res) == REQUEST_RAN && res == REQUEST_ONEROM_UNREADABLE);
+    CHECK(starts == 0);
 }
 
 // The slot written is never the one Airfrog starts.
@@ -876,6 +936,7 @@ int main(void) {
     RUN(test_not_a_request);
     RUN(test_header_invalid);
     RUN(test_deadline);
+    RUN(test_action_started);
     RUN(test_install_slot);
     RUN(test_onerom_quiet);
     RUN(test_not_found);

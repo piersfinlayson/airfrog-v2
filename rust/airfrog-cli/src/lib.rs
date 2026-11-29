@@ -22,6 +22,7 @@ mod extension;
 mod firmware;
 mod format;
 mod keys;
+mod led;
 mod manifest;
 mod monitor;
 mod network;
@@ -44,7 +45,7 @@ pub use select::DISCOVERY_TIME;
 
 use args::{
     ApModeCommand, AuthorisedWebsiteCommand, AvailableExtensionCommand, Command, ExtensionCommand,
-    HostAliasCommand, HostnameCommand, MonitorCommand, PasswordCommand, PicoCommand,
+    HostAliasCommand, HostnameCommand, LedCommand, MonitorCommand, PasswordCommand, PicoCommand,
     PicoProgramCommand, TargetBoardCommand, TargetCommand, TargetSettingsCommand, WifiCommand,
 };
 
@@ -86,6 +87,13 @@ pub async fn run(command: &Command, ctx: &mut Context<'_>) -> Result<(), Error> 
         Command::Inspect(_) => firmware::cmd_inspect(ctx).await,
         Command::Program(args) => firmware::cmd_program(ctx, args).await,
         Command::Reboot(_) => firmware::cmd_reboot(ctx).await,
+        Command::Led(args) => match &args.command {
+            LedCommand::Inspect(_) => led::cmd_inspect(ctx).await,
+            LedCommand::Update(args) => led::cmd_update(ctx, args).await,
+            LedCommand::Status(args) => led::cmd_status(ctx, &args.command).await,
+            LedCommand::Rgb(args) => led::cmd_rgb(ctx, args).await,
+            LedCommand::Locate(_) => led::cmd_locate(ctx).await,
+        },
         Command::Wifi(args) => match &args.command {
             WifiCommand::Inspect(_) => network::cmd_wifi_inspect(ctx).await,
             WifiCommand::Update(args) => network::cmd_wifi_update(ctx, args).await,

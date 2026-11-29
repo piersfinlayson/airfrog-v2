@@ -29,3 +29,6 @@ CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
 # A 32-bit counter wraps every 71.6 minutes, and the slice across the wrap
 # isn't counted.
 CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64=y
+# The RGB LED's RMT channel holds 2 LEDs' colours. Its interrupt refills it
+# for a longer chain, including while flash is written.
+CONFIG_RMT_TX_ISR_CACHE_SAFE=y

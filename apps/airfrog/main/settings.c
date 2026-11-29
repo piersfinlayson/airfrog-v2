@@ -5,8 +5,9 @@
 // The password is stored as one blob, the key then the salt, and removed by
 // erasing it. The host aliases are one blob, a count then each alias as a
 // length byte and its characters. The authorised websites are one blob in
-// GET_AUTHORISED_WEBSITES's layout. The other settings are two blobs
-// (SETTINGS_BLOB). The recovery partition's layout is in
+// GET_AUTHORISED_WEBSITES's layout. The boot colours are one blob, a count
+// byte then each colour's red, green and blue. The other settings are two
+// blobs (SETTINGS_BLOB). The boot_settings partition's layout is in
 // components/recovery/recovery.h.
 
 #include "settings.h"
@@ -27,15 +28,17 @@
 #define NVS_HOSTNAME "hostname"
 #define NVS_SETTINGS "settings"
 #define NVS_RESCAN "rescan"
+#define NVS_RGB_BOOT "rgb_boot"
 // The first 10 bytes of GET_SETTINGS's layout. The rescan settings are a
 // separate blob, wifi_rescan_s then wifi_rescan_db, so that firmware before
 // them still reads this one.
 #define SETTINGS_BLOB 10
 #define RESCAN_BLOB 6
-#define RECOVERY_PARTITION "recovery"
+#define BOOT_SETTINGS_PARTITION "boot_settings"
 #define CHANGE_CHECK_DEFAULT_MS 1000u
 #define ALIASES_BLOB_MAX \
     (1 + AF_HOST_ALIASES_MAX * (1 + AF_HOST_ALIAS_MAX))
+#define RGB_BOOT_BLOB_MAX (1 + AF_RGB_MAX * AF_RGB_COLOUR_LEN)
 #define WEBSITES_BLOB_MAX \
     (AF_AUTHORISED_WEBSITES_HEAD + \
      AF_AUTHORISED_WEBSITES_MAX * (2 + AF_AUTHORISED_WEBSITE_MAX))
@@ -231,13 +234,54 @@ bool settings_save_hostname(const char *name) {
     return err == ESP_OK;
 }
 
+void settings_load_rgb_boot(uint8_t *colours, uint16_t *count) {
+    uint8_t blob[RGB_BOOT_BLOB_MAX];
+    size_t len = 0;
+    nvs_handle_t nvs;
+    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs) == ESP_OK) {
+        size_t size = sizeof(blob);
+        // Fails for a stored blob over RGB_BOOT_BLOB_MAX bytes.
+        if (nvs_get_blob(nvs, NVS_RGB_BOOT, blob, &size) == ESP_OK) {
+            len = size;
+        }
+        nvs_close(nvs);
+    }
+    af_rgb_boot_parse(blob, len, colours, count);
+}
+
+esp_err_t settings_save_rgb_boot(const uint8_t *colours, uint16_t count) {
+    uint8_t blob[RGB_BOOT_BLOB_MAX];
+    size_t len = 1 + (size_t)count * AF_RGB_COLOUR_LEN;
+    blob[0] = (uint8_t)count;
+    memcpy(blob + 1, colours, len - 1);
+    nvs_handle_t nvs;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs);
+    if (err != ESP_OK) {
+        return err;
+    }
+    uint8_t old[RGB_BOOT_BLOB_MAX];
+    size_t old_len = sizeof(old);
+    esp_err_t found = nvs_get_blob(nvs, NVS_RGB_BOOT, old, &old_len);
+    if (found != ESP_OK || old_len != len || memcmp(old, blob, len) != 0) {
+        err = nvs_set_blob(nvs, NVS_RGB_BOOT, blob, len);
+        if (err == ESP_OK) {
+            err = nvs_commit(nvs);
+        }
+    }
+    nvs_close(nvs);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Boot colours save failed (%s)", esp_err_to_name(err));
+    }
+    return err;
+}
+
 static bool save_recovery(uint16_t recovery) {
     const esp_partition_t *part = esp_partition_find_first(
         ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY,
-        RECOVERY_PARTITION);
+        BOOT_SETTINGS_PARTITION);
     if (!part) {
         ESP_LOGE(TAG, "No %s partition. Commission Airfrog again",
-                 RECOVERY_PARTITION);
+                 BOOT_SETTINGS_PARTITION);
         return false;
     }
     uint8_t record[RECOVERY_SECTOR_LEN];
@@ -306,8 +350,8 @@ static esp_err_t save_rescan(nvs_handle_t nvs, const af_settings_t *s) {
     return err == ESP_OK ? nvs_commit(nvs) : err;
 }
 
-// The recovery partition is written first, then the rescan blob, then the
-// other settings' blob. Each is put back as old was when a later one fails.
+// The boot_settings partition is written first, then the rescan blob, then
+// the other settings' blob. Each is put back as old was when a later one fails.
 bool settings_save(const af_settings_t *s, const af_settings_t *old) {
     if (!save_recovery(s->flags & AF_SETTINGS_FLAG_RECOVERY)) {
         return false;

@@ -18,7 +18,7 @@ use clap::Parser;
 use md5::Digest;
 
 use super::airfrog::image;
-use super::{TestCli, TestConsole, Web, no_manifests, pbkdf2_sha256};
+use super::{TestCli, TestConsole, Web, flag, no_manifests, only_verbose, pbkdf2_sha256};
 use crate::args::Command;
 use crate::esp_rom::{Image, Port, check_images};
 use crate::schema::text;
@@ -291,7 +291,9 @@ async fn commission(
     manifests: ManifestSource,
 ) -> Done {
     let line = format!("airfrog commission {options}");
-    let cli = TestCli::try_parse_from(line.split_whitespace()).unwrap_or_else(|e| panic!("{e}"));
+    let verbose = line.split_whitespace().any(|w| w == "--verbose");
+    let words = line.split_whitespace().filter(|w| *w != "--verbose");
+    let cli = TestCli::try_parse_from(words).unwrap_or_else(|e| panic!("{e}"));
     let Command::Commission(args) = cli.command else {
         panic!("{line}");
     };
@@ -311,7 +313,7 @@ async fn commission(
             airfrog: None,
             airfrog_password: None,
             serial_adapter: None,
-            verbose: false,
+            verbose,
             console: &mut console,
             manifests,
         };
@@ -475,57 +477,63 @@ async fn the_latest_release_is_installed_not_the_highest() {
 async fn every_setting_is_sent_with_the_network_last() {
     let dir = tempfile::tempdir().unwrap();
     let file = write_file(&dir, &factory(1, C3));
-    let state = shared(State::new(C3));
-    let options = format!(
-        "--model mini --firmware {file} --wifi-ssid Office --wifi-password password \
-         --wifi-power-save --airfrog-recovery --hostname frog --airfrog-password Secret12 \
-         --host-alias a.lan --host-alias b.lan --authorised-website onerom.org \
-         --authorised-website http://127.0.0.1:18091"
-    );
-    let d = commission(&options, &state, TestConsole::default(), no_manifests()).await;
-    d.result.as_ref().unwrap_or_else(|e| panic!("{e}"));
-    let s = state.lock().unwrap();
-    let dev = &s.firmware.device;
-    assert_eq!(dev.ssid, "Office");
-    assert_eq!(dev.wifi_password.as_deref(), Some("password"));
-    assert_eq!(dev.hostname, "frog");
-    let (salt, key) = dev.passwords[0];
-    let mut expected = [0u8; 32];
-    pbkdf2_sha256(b"Secret12", &salt, &mut expected);
-    assert_eq!(key, expected);
-    assert_eq!(dev.host_aliases, ["a.lan", "b.lan"]);
-    assert_eq!(
-        dev.websites,
-        ["https://onerom.org", "http://127.0.0.1:18091"]
-    );
-    assert_ne!(dev.settings_flags & SettingsFlag::RECOVERY.0, 0);
-    assert_ne!(dev.settings_flags & SettingsFlag::WIFI_POWER_SAVE.0, 0);
-    let order = &s.firmware.commands;
-    let network = order
-        .iter()
-        .position(|&c| c == Cmd::SET_WIFI_STA.0)
-        .unwrap();
-    assert!(
-        order[network + 1..]
+    for verbose in [false, true] {
+        let state = shared(State::new(C3));
+        let options = format!(
+            "--model mini --firmware {file} --wifi-ssid Office --wifi-password password \
+             --wifi-power-save --airfrog-recovery --hostname frog --airfrog-password Secret12 \
+             --host-alias a.lan --host-alias b.lan --authorised-website onerom.org \
+             --authorised-website http://127.0.0.1:18091{}",
+            flag(verbose)
+        );
+        let d = commission(&options, &state, TestConsole::default(), no_manifests()).await;
+        d.result.as_ref().unwrap_or_else(|e| panic!("{e}"));
+        let s = state.lock().unwrap();
+        let dev = &s.firmware.device;
+        assert_eq!(dev.ssid, "Office");
+        assert_eq!(dev.wifi_password.as_deref(), Some("password"));
+        assert_eq!(dev.hostname, "frog");
+        let (salt, key) = dev.passwords[0];
+        let mut expected = [0u8; 32];
+        pbkdf2_sha256(b"Secret12", &salt, &mut expected);
+        assert_eq!(key, expected);
+        assert_eq!(dev.host_aliases, ["a.lan", "b.lan"]);
+        assert_eq!(
+            dev.websites,
+            ["https://onerom.org", "http://127.0.0.1:18091"]
+        );
+        assert_ne!(dev.settings_flags & SettingsFlag::RECOVERY.0, 0);
+        assert_ne!(dev.settings_flags & SettingsFlag::WIFI_POWER_SAVE.0, 0);
+        let order = &s.firmware.commands;
+        let network = order
             .iter()
-            .all(|&c| c == Cmd::GET_WIFI_STA.0),
-        "{order:?}"
-    );
-    let mut expected = vec![
-        text::wifi::SAVED.to_string(),
-        text::target_settings::SAVED.to_string(),
-        text::host_alias::added("a.lan"),
-        text::host_alias::added("b.lan"),
-        text::website::added("onerom.org"),
-        text::website::added("http://127.0.0.1:18091"),
-    ];
-    expected.extend(text::hostname::changed("frog").lines().map(str::to_string));
-    expected.extend([
-        text::password::SET.to_string(),
-        text::wifi::joining("Office"),
-        text::commission::SUCCEEDED.to_string(),
-    ]);
-    assert_eq!(d.lines[d.lines.len() - expected.len()..], expected);
+            .position(|&c| c == Cmd::SET_WIFI_STA.0)
+            .unwrap();
+        assert!(
+            order[network + 1..]
+                .iter()
+                .all(|&c| c == Cmd::GET_WIFI_STA.0),
+            "{order:?}"
+        );
+        let mut expected = vec![text::program::restarting("0.4.0")];
+        if verbose {
+            expected.extend([
+                text::wifi::SAVED.to_string(),
+                text::target_settings::SAVED.to_string(),
+                text::host_alias::added("a.lan"),
+                text::host_alias::added("b.lan"),
+                text::website::added("onerom.org"),
+                text::website::added("http://127.0.0.1:18091"),
+            ]);
+        }
+        expected.extend(text::hostname::changed("frog").lines().map(str::to_string));
+        expected.extend(only_verbose(verbose, text::password::SET));
+        expected.extend([
+            text::wifi::joining("Office"),
+            text::commission::SUCCEEDED.to_string(),
+        ]);
+        assert_eq!(d.lines[d.lines.len() - expected.len()..], expected);
+    }
 }
 
 #[tokio::test(start_paused = true)]

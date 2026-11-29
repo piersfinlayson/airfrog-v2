@@ -10,7 +10,7 @@ use airfrog_fake::awp::{Operation, Service};
 use airfrog_fake::{Config, Device, Target};
 use clap::Parser;
 
-use super::{config, run};
+use super::{config, flag, only_verbose, run};
 use crate::schema::text;
 use crate::target::{parse_uf2, sector_runs};
 
@@ -148,18 +148,25 @@ async fn poke_writes_the_data_in_parts_at_the_widest_width_allowed() {
         target: Target::one_rom_running(),
         ..config()
     };
-    let r = run("target poke --address 0x20000000 --data deadbeef", cfg()).await;
-    r.ok();
-    assert_eq!(writes(&r), [(0x2000_0000, 4, vec![0xde, 0xad, 0xbe, 0xef])]);
-    assert_eq!(r.lines, ["Wrote 4 bytes at 0x20000000."]);
-    assert_eq!(r.record.flash(0x2000_0000, 4), [0xde, 0xad, 0xbe, 0xef]);
+    for verbose in [false, true] {
+        let line = format!(
+            "target poke --address 0x20000000 --data deadbeef{}",
+            flag(verbose)
+        );
+        let r = run(&line, cfg()).await;
+        r.ok();
+        assert_eq!(writes(&r), [(0x2000_0000, 4, vec![0xde, 0xad, 0xbe, 0xef])]);
+        let wrote = "Wrote 4 bytes at 0x20000000.";
+        assert_eq!(r.lines, only_verbose(verbose, wrote));
+        assert_eq!(r.record.flash(0x2000_0000, 4), [0xde, 0xad, 0xbe, 0xef]);
+    }
 
-    let r = run("target poke -a 0x20000000 --data 05", cfg()).await;
+    let r = run("target poke -a 0x20000000 --data 05 --verbose", cfg()).await;
     r.ok();
     assert_eq!(writes(&r), [(0x2000_0000, 1, vec![5])]);
     assert_eq!(r.lines, ["Wrote 1 byte at 0x20000000."]);
 
-    let r = run("target poke -a 0x20000002 --data 0102", cfg()).await;
+    let r = run("target poke -a 0x20000002 --data 0102 --verbose", cfg()).await;
     r.ok();
     assert_eq!(writes(&r), [(0x2000_0002, 2, vec![1, 2])]);
     assert_eq!(r.lines, ["Wrote 2 bytes at 0x20000002."]);
@@ -176,7 +183,10 @@ async fn poke_writes_the_data_in_parts_at_the_widest_width_allowed() {
     let bytes: Vec<u8> = (0..0x1002u32).map(|i| (i * 3) as u8).collect();
     std::fs::write(&file, &bytes).unwrap();
     let r = run(
-        &format!("target poke --addr 0x20000002 --file {}", file.display()),
+        &format!(
+            "target poke --addr 0x20000002 --file {} --verbose",
+            file.display()
+        ),
         cfg(),
     )
     .await;
@@ -523,22 +533,26 @@ async fn settings_inspect_displays_the_automatic_values_found() {
 
 #[tokio::test]
 async fn settings_update_sets_a_board_by_name_and_the_others() {
-    let mut recovery_on = config();
-    recovery_on.device.settings_flags = airfrog_fake::awp::SettingsFlag::RECOVERY.0;
-    let r = run(
-        "target-settings update --board-type FIRE-24-F --boot-window automatic --check-interval 0 --airfrog-recovery false",
-        recovery_on,
-    )
-    .await;
-    r.ok();
-    let d = &r.record.device;
-    assert_eq!(d.board, 0x104);
-    assert_eq!(d.boot_window_ms, airfrog_fake::awp::BOOT_WINDOW_AUTO);
-    assert_eq!(d.change_check_ms, 0);
-    assert_eq!(
-        d.settings_flags & airfrog_fake::awp::SettingsFlag::RECOVERY.0,
-        0
-    );
+    for verbose in [false, true] {
+        let mut recovery_on = config();
+        recovery_on.device.settings_flags = airfrog_fake::awp::SettingsFlag::RECOVERY.0;
+        let line = format!(
+            "target-settings update --board-type FIRE-24-F --boot-window automatic --check-interval 0 --airfrog-recovery false{}",
+            flag(verbose)
+        );
+        let r = run(&line, recovery_on).await;
+        r.ok();
+        let saved = text::target_settings::SAVED;
+        assert_eq!(r.lines, only_verbose(verbose, saved));
+        let d = &r.record.device;
+        assert_eq!(d.board, 0x104);
+        assert_eq!(d.boot_window_ms, airfrog_fake::awp::BOOT_WINDOW_AUTO);
+        assert_eq!(d.change_check_ms, 0);
+        assert_eq!(
+            d.settings_flags & airfrog_fake::awp::SettingsFlag::RECOVERY.0,
+            0
+        );
+    }
 
     let r = super::run("target-settings update --board-type pico", config()).await;
     r.ok();

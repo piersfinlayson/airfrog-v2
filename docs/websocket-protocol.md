@@ -344,18 +344,18 @@ ERROR. An unknown command or a wrong length closes the connection with 4000.
 
 | Command | Name | Purpose |
 |---|---|---|
-| 0x01 | GET_HW_INFO | Airfrog's hardware properties |
-| 0x02 | GET_FW_INFO | Airfrog's firmware properties |
-| 0x03 | GET_WIFI_STA | WiFi station status |
-| 0x04 | GET_WIFI_AP | WiFi access point status |
+| 0x01 | GET_HW_INFO | Reads Airfrog's hardware properties |
+| 0x02 | GET_FW_INFO | Reads Airfrog's firmware properties |
+| 0x03 | GET_WIFI_STA | Reads the WiFi station status |
+| 0x04 | GET_WIFI_AP | Reads the WiFi access point status |
 | 0x05 | SET_WIFI_STA | Sets the station's network and IPv4 settings, then connects |
 | 0x06 | SET_PASSWORD | Sets, changes or removes Airfrog's password |
-| 0x07 | GET_HOSTNAME | Airfrog's hostname |
+| 0x07 | GET_HOSTNAME | Reads Airfrog's hostname |
 | 0x08 | SET_HOSTNAME | Sets the hostname |
-| 0x09 | GET_HOST_ALIASES | Airfrog's host aliases |
+| 0x09 | GET_HOST_ALIASES | Reads Airfrog's host aliases |
 | 0x0A | SET_HOST_ALIASES | Replaces all the host aliases |
-| 0x0B | GET_PIN_MAP | The active pin map |
-| 0x0C | GET_SETTINGS | Settings which take effect immediately, without closing connections |
+| 0x0B | GET_PIN_MAP | Reads the active pin map |
+| 0x0C | GET_SETTINGS | Reads the settings which take effect immediately, without closing connections |
 | 0x0D | SET_SETTINGS | Changes those settings |
 | 0x0E | OTA_BEGIN | Starts a firmware update |
 | 0x0F | OTA_WRITE | Writes part of the new firmware |
@@ -365,21 +365,26 @@ ERROR. An unknown command or a wrong length closes the connection with 4000.
 | 0x13 | WIFI_AP_STOP | Stops AP mode while it is still on after joining the network |
 | 0x14 | RESTART | Restarts Airfrog |
 | 0x15 | RESTART_CANCEL | Cancels a graceful restart |
-| 0x16 | GET_BOARDS | The boards Airfrog supports |
-| 0x17 | GET_EXTENSIONS | The installed extensions, in list order |
+| 0x16 | GET_BOARDS | Reads the boards Airfrog supports |
+| 0x17 | GET_EXTENSIONS | Reads the installed extensions, in list order |
 | 0x18 | EXT_BEGIN | Starts installing or updating an extension |
 | 0x19 | EXT_WRITE | Writes part of the extension image |
 | 0x1A | EXT_FINISH | Checks the extension image and installs it |
 | 0x1B | EXT_REMOVE | Removes an extension |
 | 0x1C | SET_EXTENSIONS | Sets the list order and the Tab checkboxes |
-| 0x1D | GET_EXTENSION_METADATA | The extension metadata of an installed extension |
-| 0x1E | GET_AUTHORISED_WEBSITES | The authorised websites |
+| 0x1D | GET_EXTENSION_METADATA | Reads the extension metadata of an installed extension |
+| 0x1E | GET_AUTHORISED_WEBSITES | Reads the authorised websites |
 | 0x1F | SET_AUTHORISED_WEBSITES | Replaces all the authorised websites |
 | 0x20 | ADD_AUTHORISED_WEBSITE | Adds an authorised website |
 | 0x21 | REMOVE_AUTHORISED_WEBSITE | Removes an authorised website |
 | 0x22 | ADD_HOST_ALIAS | Adds a host alias |
 | 0x23 | REMOVE_HOST_ALIAS | Removes a host alias |
 | 0x24 | SET_WIFI_AP | Sets the access point's network name and password |
+| 0x25 | GET_STATUS_LED | Reads the status LED override |
+| 0x26 | SET_STATUS_LED | Sets or clears the status LED override |
+| 0x27 | LOCATE | Starts the locate pattern on the status LED |
+| 0x28 | GET_RGB | Reads the current RGB LED colours and boot colours |
+| 0x29 | SET_RGB | Sets the RGB LED colours |
 
 #### GET_HW_INFO
 
@@ -692,6 +697,7 @@ flags bits:
 |---|---|---|
 | 0 | RECOVERY | The target can cause Airfrog to reinstall its firmware or erase its settings when Airfrog starts (`recovery-protocol.md`). Default clear |
 | 1 | WIFI_POWER_SAVE | ESP-IDF's minimum modem sleep is on. Clear, the default, keeps the radio on for the shortest response times |
+| 2 | STATUS_LED_DISABLED | The status LED is disabled. A disabled status LED is off unless overridden. Airfrog may temporarily ignore this setting to display its own status. Default clear |
 
 Other bits are reserved and sent as 0.
 
@@ -950,7 +956,7 @@ The request has no fields.
 |---|---|---|---|
 | 0 | 2 | flags | <ul><li>Bit 0 TAB: the Tab checkbox is ticked</li><li>Bit 1 UNSIGNED: installed without a signature</li></ul> |
 | 2 | 2 | wasm_state | <ul><li>0 no WASM module</li><li>1 running</li><li>2 stopped</li><li>3 not started</li></ul> |
-| 4 | 2 | wasm_reason | For states 2 and 3, otherwise 0: <ul><li>1 ran too long</li><li>2 crashed</li><li>3 not enough memory</li><li>4 built for another WAMR version</li><li>5 stopped by the extension</li><li>6 incompatible with this Airfrog firmware version</li><li>7 recovery boot</li></ul> |
+| 4 | 2 | wasm_reason | For states 2 and 3, otherwise 0: <ul><li>1 timed out</li><li>2 crashed</li><li>3 not enough memory</li><li>4 built for another WAMR version</li><li>5 stopped by the extension</li><li>6 incompatible with this Airfrog firmware version</li><li>7 recovery boot</li></ul> |
 | 6 | variable | header | The extension image header, as uploaded |
 
 - A module stays stopped or not started until Airfrog restarts or the
@@ -1068,6 +1074,91 @@ Response:
 
 - A client reads the version, display name and UI address from the metadata.
 - An unknown name fails with ERROR OUT_OF_RANGE.
+
+#### Status LED and RGB LED
+
+GET_STATUS_LED, SET_STATUS_LED, LOCATE, GET_RGB and SET_RGB work over every
+interface, including serial.
+
+#### GET_STATUS_LED
+
+The request has no fields.
+
+| Offset | Size | Field | Description |
+|---|---|---|---|
+| 0 | 2 | mode | 0 automatic, 1 off, 2 on |
+
+#### SET_STATUS_LED
+
+| Offset | Size | Field | Description |
+|---|---|---|---|
+| 0 | 2 | mode | 0 automatic, 1 off, 2 on |
+
+- The response has no fields.
+- An override stays until mode 0 is sent or Airfrog restarts.
+- Airfrog may temporarily ignore an override to display its own status.
+- Any other mode value fails with ERROR OUT_OF_RANGE.
+
+#### LOCATE
+
+The status LED displays the locate pattern for a time set by the firmware,
+then returns to what it was displaying. Sending LOCATE again before the
+pattern ends restarts it.
+
+The request and the response have no fields.
+
+#### GET_RGB
+
+Additional RGB LEDs can be chained after the on-board RGB LED. Airfrog
+stores two sets of colours:
+
+- The current RGB LED colours are stored in RAM. They're the colours the LEDs
+  were last set to.
+- The boot colours are stored in flash and applied at boot.
+
+GET_RGB returns both.
+
+The request has no fields.
+
+| Offset | Size | Field | Description |
+|---|---|---|---|
+| 0 | 2 | max_count | The maximum number of colours SET_RGB supports |
+| 2 | 2 | count | Number of current RGB LED colours. This is the maximum number of LEDs set since boot. At least 1 as the on-board LED is always set at boot. Airfrog can't detect how many LEDs are fitted |
+| 4 | 3 each | colours | The current RGB LED colours starting with the on-board LED |
+| | 2 | boot_count | Number of boot colours, at least 1. The default is one colour, off |
+| | 3 each | boot_colours | The boot colours starting with the on-board LED |
+
+Each colour is:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | red |
+| 1 | 1 | green |
+| 2 | 1 | blue |
+
+#### SET_RGB
+
+SET_RGB sets the current RGB LED colours, the stored boot colours or both.
+
+| Offset | Size | Field | Description |
+|---|---|---|---|
+| 0 | 2 | flags | Bit 0 CURRENT: set the current RGB LED colours. Bit 1 BOOT: store the boot colours. Other bits reserved, 0 |
+| 2 | 2 | count | Number of colours, 1 to max_count |
+| 4 | 3 each | colours | The colours starting with the on-board LED |
+
+- The response has no fields.
+- Only the first count LEDs are set.
+- If Airfrog's settings storage is full, the request fails with ERROR
+  NO_SPACE.
+- If storing the boot colours fails for any other reason, the request fails
+  with ERROR INTERNAL_ERROR.
+- If both CURRENT and BOOT are set, the boot colours are stored first. If
+  that fails, the current RGB LED colours aren't set.
+- The request fails with ERROR OUT_OF_RANGE if:
+  - neither flag is set
+  - a reserved flag is set
+  - count is 0
+  - count is over max_count
 
 ### CLAIM and RELEASE
 

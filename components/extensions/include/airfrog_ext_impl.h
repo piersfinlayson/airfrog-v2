@@ -44,6 +44,8 @@ AFX_IMPORT(afx_socket_close) afx_err_t afx_socket_close(afx_socket_t socket);
 AFX_IMPORT(afx_value_load) afx_err_t afx_value_load(const char *key, void *value, uint32_t size, uint32_t *len);
 AFX_IMPORT(afx_value_save) afx_err_t afx_value_save(const char *key, const void *value, uint32_t len, afx_done_fn *done, void *ctx);
 AFX_IMPORT(afx_value_delete) afx_err_t afx_value_delete(const char *key, afx_done_fn *done, void *ctx);
+AFX_IMPORT(afx_status_led_set) afx_err_t afx_status_led_set(af_status_led_mode_t mode);
+AFX_IMPORT(afx_rgb_set) afx_err_t afx_rgb_set(uint16_t flags, const uint8_t *colours, uint32_t count, afx_done_fn *done, void *ctx);
 AFX_IMPORT(afx_airfrog_get) afx_err_t afx_airfrog_get(uint16_t command, const void *fields, uint32_t fields_len, void *response, uint32_t size, uint32_t *len);
 AFX_IMPORT(afx_random_fill) afx_err_t afx_random_fill(void *buf, uint32_t len);
 AFX_IMPORT(afx_log) afx_err_t afx_log(afx_log_level_t level, const char *line);

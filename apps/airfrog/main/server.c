@@ -32,11 +32,13 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "ext_command.h"
+#include "leds.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "serial.h"
 #include "lwip/sockets.h"
+#include "nvs.h"
 #include "ota.h"
 #include "pins.h"
 #include "proto.h"
@@ -636,6 +638,7 @@ static bool set_settings(void *ctx, const af_settings_t *s) {
         return false;
     }
     settings = *s;
+    leds_status_disabled(s->flags & AF_SETTINGS_FLAG_STATUS_LED_DISABLED);
     target_settings(s);
     wifi_set_power_save(s->flags & AF_SETTINGS_FLAG_WIFI_POWER_SAVE);
     wifi_set_rescan(s->wifi_rescan_s, s->wifi_rescan_db);
@@ -691,6 +694,42 @@ static void extension(void *ctx, const af_core_t *c, const af_caller_t *caller,
     }
 }
 
+static uint16_t status_led_get(void *ctx) {
+    (void)ctx;
+    return leds_status_override();
+}
+
+static void status_led_set(void *ctx, uint16_t mode) {
+    (void)ctx;
+    leds_status_set_override(mode);
+}
+
+static void locate(void *ctx) {
+    (void)ctx;
+    leds_locate();
+}
+
+static void rgb_get(void *ctx, af_rgb_t *rgb) {
+    (void)ctx;
+    leds_rgb_current(rgb);
+    settings_load_rgb_boot(rgb->boot[0], &rgb->boot_count);
+}
+
+static af_err_t rgb_save_boot(void *ctx, const uint8_t *colours,
+                              uint16_t count) {
+    (void)ctx;
+    esp_err_t err = settings_save_rgb_boot(colours, count);
+    if (err == ESP_ERR_NVS_NOT_ENOUGH_SPACE) {
+        return AF_ERR_NO_SPACE;
+    }
+    return err == ESP_OK ? 0 : AF_ERR_INTERNAL_ERROR;
+}
+
+static void rgb_set(void *ctx, const uint8_t *colours, uint16_t count) {
+    (void)ctx;
+    leds_rgb_set(colours, count);
+}
+
 static const af_platform_t platform = {
     .get_hw_info = get_hw_info,
     .get_fw_info = get_fw_info,
@@ -725,6 +764,12 @@ static const af_platform_t platform = {
     .set_wifi_ap = set_wifi_ap,
     .now_ms = platform_now_ms,
     .button_running = button_running,
+    .status_led_get = status_led_get,
+    .status_led_set = status_led_set,
+    .locate = locate,
+    .rgb_get = rgb_get,
+    .rgb_save_boot = rgb_save_boot,
+    .rgb_set = rgb_set,
 };
 
 static void close_all(uint16_t code) {
@@ -1187,16 +1232,16 @@ typedef struct get_work {
     SemaphoreHandle_t done;
 } get_work_t;
 
-static void airfrog_get_work(void *arg) {
+static void airfrog_cmd_work(void *arg) {
     get_work_t *w = arg;
-    // An extension module runs only get commands.
+    // An extension module runs only get commands and SET_RGB here.
     static const af_caller_t module = {NULL, AF_INTERFACE_STATION, NULL};
     af_command(&core, &module, &platform, w->req, w->len, w->reply, w->result);
     xSemaphoreGive(w->done);
 }
 
 // The extension task waits for the server's task, which never waits for it.
-static bool ext_airfrog_get(const uint8_t *req, size_t len, uint8_t *reply,
+static bool ext_airfrog_cmd(const uint8_t *req, size_t len, uint8_t *reply,
                             af_command_result_t *result) {
     static StaticSemaphore_t sem;
     static SemaphoreHandle_t done;
@@ -1204,7 +1249,7 @@ static bool ext_airfrog_get(const uint8_t *req, size_t len, uint8_t *reply,
         done = xSemaphoreCreateBinaryStatic(&sem);
     }
     get_work_t w = {req, len, reply, result, done};
-    if (httpd_queue_work(server, airfrog_get_work, &w) != ESP_OK) {
+    if (httpd_queue_work(server, airfrog_cmd_work, &w) != ESP_OK) {
         return false;
     }
     xSemaphoreTake(done, portMAX_DELAY);
@@ -1267,7 +1312,8 @@ static const ext_host_t ext_host = {
     .reply = ext_reply,
     .notify = ext_notify,
     .client = ext_client,
-    .airfrog_get = ext_airfrog_get,
+    .airfrog_cmd = ext_airfrog_cmd,
+    .status_led_set = leds_status_set_override,
     .target_submit = ext_target_submit,
     .target_cancel = ext_target_cancel,
     .target_free = ext_target_free,
@@ -1531,6 +1577,7 @@ static void check_button(int64_t now) {
 
 static void button_pressed(int64_t ms) {
     button_until_ms = now_ms() + ms;
+    leds_button(button_until_ms);
     wifi_ap_hold(true);
     ESP_LOGW(TAG, "Recovery button: access point rights for %lld s",
              (long long)(ms / 1000));
@@ -1664,14 +1711,17 @@ static esp_err_t busy_get(httpd_req_t *req) {
 #endif
 
 #if CONFIG_AIRFROG_QEMU_ETHERNET
-// test/qemu_ws.py's ways to stand in for the access point and the recovery
-// button, which QEMU doesn't have:
+// test/qemu_ws.py's test routes. /qemu-ap and /qemu-button stand in for the
+// access point and the recovery button, which QEMU doesn't have:
 // - /qemu-ap?session=1: the next WebSocket session counts as over the access
 //   point.
 // - /qemu-ap?page=1: the next home page request counts as over the access
 //   point.
 // - /qemu-ap?mode=1 or 0: AP mode starts or ends.
 // - /qemu-button?ms=N: the recovery button is pressed, with N ms of rights.
+// - /qemu-leds: what the status LED displays and the colours last sent to the
+//   RGB LED's driver, as "PATTERN LIT COUNT RRGGBB...", for example
+//   "locate 1 2 ff000000ff00". PATTERN is one of qemu_patterns.
 static esp_err_t qemu_ap_get(httpd_req_t *req) {
     char query[32] = "";
     char value[8] = "";
@@ -1685,6 +1735,7 @@ static esp_err_t qemu_ap_get(httpd_req_t *req) {
     }
     if (httpd_query_key_value(query, "mode", value, sizeof(value)) == ESP_OK) {
         ap_changed(atoi(value) != 0, wifi_network_saved());
+        leds_qemu_ap(atoi(value) != 0);
     }
     return httpd_resp_send(req, NULL, 0);
 }
@@ -1697,6 +1748,32 @@ static esp_err_t qemu_button_get(httpd_req_t *req) {
     button_pressed(ms[0] ? atoll(ms) : BUTTON_AP_MS);
     return httpd_resp_send(req, NULL, 0);
 }
+
+static const char *const qemu_patterns[] = {
+    [AF_STATUS_PATTERN_OFF] = "off",
+    [AF_STATUS_PATTERN_ON] = "on",
+    [AF_STATUS_PATTERN_JOINING] = "joining",
+    [AF_STATUS_PATTERN_AP] = "ap",
+    [AF_STATUS_PATTERN_BUTTON_AP] = "button-ap",
+    [AF_STATUS_PATTERN_LOCATE] = "locate",
+    [AF_STATUS_PATTERN_UPDATE] = "update",
+};
+
+static esp_err_t qemu_leds_get(httpd_req_t *req) {
+    static uint8_t colours[AF_RGB_MAX][AF_RGB_COLOUR_LEN];
+    static char out[32 + 2 * sizeof(colours)];
+    af_status_pattern_t pattern;
+    bool lit;
+    leds_qemu_status(&pattern, &lit);
+    uint16_t count = leds_qemu_sent(colours[0]);
+    int n = snprintf(out, sizeof(out), "%s %d %u ", qemu_patterns[pattern],
+                     lit, (unsigned)count);
+    for (unsigned i = 0; i < count * AF_RGB_COLOUR_LEN; i++) {
+        n += snprintf(out + n, sizeof(out) - (size_t)n, "%02x",
+                      colours[0][i]);
+    }
+    return httpd_resp_send(req, out, n);
+}
 #endif
 
 static const web_route_t routes[] = {
@@ -1706,6 +1783,7 @@ static const web_route_t routes[] = {
     {"/qemu-busy", HTTP_GET, busy_get},
     {"/qemu-ap", HTTP_GET, qemu_ap_get},
     {"/qemu-button", HTTP_GET, qemu_button_get},
+    {"/qemu-leds", HTTP_GET, qemu_leds_get},
 #endif
 };
 

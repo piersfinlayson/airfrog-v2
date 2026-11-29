@@ -45,8 +45,11 @@ typedef struct ext_host {
     // Runs the AIRFROG_CMD in req[0..len) as af_command() does, on the
     // server's task, and waits for it. reply holds AF_COMMAND_REPLY_MAX
     // bytes. Returns false when the server's task can't accept the work.
-    bool (*airfrog_get)(const uint8_t *req, size_t len, uint8_t *reply,
+    bool (*airfrog_cmd)(const uint8_t *req, size_t len, uint8_t *reply,
                         af_command_result_t *result);
+    // Sets or clears the status LED override, an af_status_led_mode_t, as
+    // SET_STATUS_LED does.
+    void (*status_led_set)(uint16_t mode);
     // Submits the IDENTIFY or TARGET_CMD payload req[0..len) of message type
     // type to the target's task, under the claim numbered claim or 0. When
     // it has run, ext_rt_target_done() is called with op. Returns the job,

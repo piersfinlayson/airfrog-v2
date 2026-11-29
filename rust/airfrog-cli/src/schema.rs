@@ -231,6 +231,7 @@ pub mod text {
         pub const NOT_SUBNET_MASK: &str = "not a subnet mask";
         pub const NOT_VERSION: &str = "not a version";
         pub const NOT_WEBSITE: &str = "not a website";
+        pub const NOT_COLOUR: &str = "not a colour";
     }
 
     pub mod scan {
@@ -526,6 +527,8 @@ pub mod text {
         pub const UNSIGNED: &str = " (unsigned)";
         pub const UNSIGNED_NOT_PERMITTED: &str =
             "Unsigned extensions and extension packages can only be installed over serial or the Airfrog Access Point started with the recovery button.";
+        pub const NO_SPACE: &str =
+            "No room for the extension. Remove an extension, then try again.";
         pub const DEPUBLISHED: &str = " (depublished)";
         pub const RUNNING: &str = "Running";
         pub const STOPPED: &str = "Stopped";
@@ -936,5 +939,30 @@ pub mod text {
         pub fn too_large(max: &str, file: &str) -> String {
             format!("Firmware file larger than {max}: {file}")
         }
+    }
+
+    /// airfrog led. A command's success line is displayed only with --verbose.
+    pub mod led {
+        pub const STATUS_TITLE: &str = "Status LED";
+        pub const SETTING: &str = "Setting";
+        pub const ENABLED: &str = "enabled";
+        pub const DISABLED: &str = "disabled";
+        pub const OVERRIDE: &str = "Mode";
+        pub const AUTO: &str = "auto";
+        pub const OFF: &str = "off";
+        pub const ON: &str = "on";
+        pub const RGB_TITLE: &str = "RGB LED";
+        pub const CURRENT: &str = "Current colours";
+        pub const BOOT: &str = "Boot colours";
+        pub const SAVED: &str = "Status LED setting saved.";
+        pub const OVERRIDE_SET: &str = "Status LED override set.";
+        pub const OVERRIDE_CLEARED: &str = "Status LED override cleared.";
+        pub const CURRENT_SET: &str = "Current colours set.";
+        pub const BOOT_SAVED: &str = "Boot colours stored.";
+        pub const LOCATING: &str = "Locate pattern started.";
+        pub fn too_many(max: u16) -> String {
+            format!("Colours not set: Airfrog supports at most {max} LEDs.")
+        }
+        pub const NO_SPACE: &str = "Colours not set: Airfrog's settings storage is full.";
     }
 }

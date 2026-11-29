@@ -90,8 +90,8 @@ TAB, UNSIGNED = s.EXT_TAB, s.EXT_UNSIGNED
 STATION, SERIAL_INTERFACE, AP, AP_FIRST_SETUP, AP_BUTTON = (
     s.INTERFACE_STATION, s.INTERFACE_SERIAL, s.INTERFACE_AP, s.INTERFACE_AP_FIRST_SETUP, s.INTERFACE_AP_BUTTON)
 NO_MODULE, RUNNING, STOPPED, NOT_STARTED = s.WASM_NO_MODULE, s.WASM_RUNNING, s.WASM_STOPPED, s.WASM_NOT_STARTED
-RAN_TOO_LONG, CRASHED, NOT_ENOUGH_MEMORY = \
-    s.WASM_REASON_RAN_TOO_LONG, s.WASM_REASON_CRASHED, s.WASM_REASON_NOT_ENOUGH_MEMORY
+TIMED_OUT, CRASHED, NOT_ENOUGH_MEMORY = \
+    s.WASM_REASON_TIMED_OUT, s.WASM_REASON_CRASHED, s.WASM_REASON_NOT_ENOUGH_MEMORY
 OTHER_WAMR_VERSION, STOPPED_BY_EXTENSION, INCOMPATIBLE_FIRMWARE = \
     s.WASM_REASON_OTHER_WAMR_VERSION, s.WASM_REASON_STOPPED_BY_EXTENSION, s.WASM_REASON_INCOMPATIBLE_FIRMWARE
 WAMR = tuple(int(v) for v in open(os.path.join(V2, "wamr", "version")).read().split("."))
@@ -1185,6 +1185,7 @@ def module_tests():
           module_state(c, b"qemu-module") == (RUNNING, 0),
           f"a module whose callback another task holds off for {gap} of its {ran} ms isn't stopped")
 
+    module_led_tests(c)
     module_target_tests(c, serial)
 
     # A failed update leaves the old version running.
@@ -1205,7 +1206,7 @@ def module_tests():
     check(result_of(t, p) == 0, "a target command in progress when the module stops")
     t, p = ext_cmd(c, b"s")
     check(error_of(t, p) == NOT_RUNNING, "EXT_CMD to a module that runs too long is NOT_RUNNING")
-    check(module_state(c, b"qemu-module") == (STOPPED, RAN_TOO_LONG), "a module that runs too long stops")
+    check(module_state(c, b"qemu-module") == (STOPPED, TIMED_OUT), "a module that runs too long stops")
     t, p = c.request(CLAIM)
     check(t == CLAIM, "the claim the module held is released when it stops")
     check(serial.has(CONSOLE_ON, LONG_RESET_MS / 1000 + 3, mark), "a stopped module's J2-7 is released")
@@ -1217,7 +1218,7 @@ def module_tests():
                                      (b"o", CRASHED, None, "a module whose stack overflows"),
                                      (b"P", CRASHED, None,
                                       "a module that passes afx_tcp_connect() an address outside its memory"),
-                                     (b"M" + struct.pack("<I", 0) + b"x", RAN_TOO_LONG, None,
+                                     (b"M" + struct.pack("<I", 0) + b"x", TIMED_OUT, None,
                                       "a module that calls afx_log() without end"),
                                      (b"x", STOPPED_BY_EXTENSION, b"bye", "a module that calls afx_stop()"),
                                      (b"q", STOPPED_BY_EXTENSION, b"quiet",
@@ -1234,7 +1235,7 @@ def module_tests():
     t, p = ext_install(c, image)
     spinning, t, p = preempted(c, 1)
     check(spinning and error_of(t, p) == NOT_RUNNING and
-          module_state(c, b"qemu-module") == (STOPPED, RAN_TOO_LONG),
+          module_state(c, b"qemu-module") == (STOPPED, TIMED_OUT),
           "a module that runs on after another task held it off stops")
 
     # Without a command event handler, while a timer keeps the module running.
@@ -1788,8 +1789,321 @@ def net_tests(c, image, serial):
 
 
 
+# The status LED and the RGB LED. /qemu-leds reports what the status LED
+# displays and the colours last sent to the RGB LED's driver.
+RGB_MAX = c_values(os.path.join(V2, "components", "protocol", "command.h"), r"AF_RGB_MAX")["AF_RGB_MAX"]
+LOCATE_S = c_values(os.path.join(V2, "components", "leds", "status_led.h"),
+                    r"AF_LOCATE_MS")["AF_LOCATE_MS"] / 1000
+RGB_CURRENT, RGB_BOOT = s.RGB_CURRENT, s.RGB_BOOT
+STATUS_AUTO, STATUS_OFF, STATUS_ON = s.STATUS_LED_AUTO, s.STATUS_LED_OFF, s.STATUS_LED_ON
+STATUS_LED_DISABLED = s.SETTING_STATUS_LED_DISABLED
+
+
+def leds():
+    """/qemu-leds: the status LED's pattern, whether it is lit, and the
+    colours last sent to the RGB LED's driver, each 3 bytes."""
+    sock, data = http(f"GET /qemu-leds HTTP/1.1\r\nHost: {HOST}\r\n\r\n")
+    head, _, body = data.partition(b"\r\n\r\n")
+    n = int(re.search(rb"(?i)content-length: *(\d+)", head).group(1))
+    while len(body) < n:
+        chunk = sock.recv(4096)
+        if not chunk:
+            break
+        body += chunk
+    sock.close()
+    pattern, lit, count, *colours = body.decode().split(" ")
+    colours = bytes.fromhex(colours[0]) if colours else b""
+    return pattern, lit == "1", [colours[i:i + 3] for i in range(0, len(colours), 3)][:int(count)]
+
+
+def status_pattern():
+    return leds()[0]
+
+
+def wait_pattern(want, timeout=2):
+    """Whether the status LED displays want within timeout seconds."""
+    deadline = time.time() + timeout
+    while status_pattern() != want:
+        if time.time() > deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def sent():
+    return leds()[2]
+
+
+def rgb_of(p):
+    """GET_RGB's max_count, colours and boot colours, or None when its
+    length is wrong."""
+    max_count, count = struct.unpack("<HH", p[:4])
+    pos = 4 + 3 * count
+    if len(p) < pos + 2:
+        return None
+    boot_count, = struct.unpack("<H", p[pos:pos + 2])
+    if len(p) != pos + 2 + 3 * boot_count:
+        return None
+    colours = [p[4 + 3 * i:7 + 3 * i] for i in range(count)]
+    boot = [p[pos + 2 + 3 * i:pos + 5 + 3 * i] for i in range(boot_count)]
+    return max_count, colours, boot
+
+
+def set_rgb_fields(flags, colours, count=None):
+    return struct.pack("<HH", flags, len(colours) if count is None else count) + b"".join(colours)
+
+
+def get_rgb(c):
+    t, p = c.command(GET_RGB)
+    return rgb_of(p) if t == AIRFROG_CMD else None
+
+
+def status_mode(c):
+    t, p = c.command(GET_STATUS_LED)
+    return struct.unpack("<H", p)[0] if t == AIRFROG_CMD and len(p) == 2 else None
+
+
+def set_status(c, mode):
+    t, p = c.command(SET_STATUS_LED, struct.pack("<H", mode))
+    return t == AIRFROG_CMD and p == b""
+
+
+def set_disabled(c, disabled):
+    """Sets STATUS_LED_DISABLED, keeping the other settings."""
+    t, p = c.command(GET_SETTINGS)
+    flags, = struct.unpack("<H", p[8:10])
+    flags = flags | STATUS_LED_DISABLED if disabled else flags & ~STATUS_LED_DISABLED
+    t, p = c.command(SET_SETTINGS, p[:8] + struct.pack("<H", flags) + p[10:])
+    return t == AIRFROG_CMD and p == b""
+
+
+def closes(cmd, fields):
+    """Whether AIRFROG_CMD cmd with fields closes a new connection with 4000."""
+    c = opened(Client())
+    c.send(AIRFROG_CMD, struct.pack("<H", cmd) + fields)
+    return c.closed_with() == 4000
+
+
+RED, GREEN, BLUE = b"\xff\0\0", b"\0\xff\0", b"\0\0\xff"
+# The boot colours led_tests() leaves for the run after the restart.
+RESTART_BOOT = [b"\x11\x22\x33", b"\x44\x55\x66"]
+
+
+def first_rgb():
+    """The colours sent to the RGB LED and GET_RGB's, at the first start."""
+    c = opened(Client())
+    rgb = sent(), get_rgb(c)
+    c.sock.close()
+    return rgb
+
+
+def blinks(timeout=2):
+    """Whether the status LED is seen both lit and unlit within timeout
+    seconds."""
+    seen = set()
+    deadline = time.time() + timeout
+    while len(seen) < 2 and time.time() < deadline:
+        seen.add(leds()[1])
+        time.sleep(0.03)
+    return len(seen) == 2
+
+
+def update_led_tests():
+    """The status LED during a firmware update which is abandoned and one
+    which fails. The status LED is automatic and enabled before and after."""
+    app = open(os.environ["AIRFROG_APP"], "rb").read()
+    first_write = struct.pack("<I", 0) + app[:4096]
+    c = opened(Client())
+    set_status(c, STATUS_OFF)
+    set_disabled(c, True)
+    t, p = c.command(OTA_BEGIN, ota_begin_fields(app))
+    time.sleep(0.2)
+    check(t == AIRFROG_CMD and status_pattern() == "off", "OTA_BEGIN leaves the status LED as it was")
+    t, p = c.command(OTA_WRITE, first_write)
+    check(t == AIRFROG_CMD and wait_pattern("update") and blinks(),
+          "the first OTA_WRITE starts the fast blink, over the override and the disabled setting")
+    c.sock.close()
+    check(wait_pattern("off"), "closing the connection ends the fast blink: the override again")
+    c = opened(Client())
+    set_status(c, STATUS_AUTO)
+    set_disabled(c, False)
+    check(wait_pattern("on"), "running after the abandoned update")
+    # ESP-IDF's image check fails a damaged image whose SHA-256 the client
+    # sent.
+    bad = bytearray(app)
+    bad[len(bad) // 2] ^= 0xFF
+    t, p = c.command(OTA_BEGIN, ota_begin_fields(bytes(bad)))
+    for o in range(0, len(bad), 4096):
+        if t != AIRFROG_CMD:
+            break
+        t, p = c.command(OTA_WRITE, struct.pack("<I", o) + bad[o:o + 4096])
+    check(t == AIRFROG_CMD and wait_pattern("update"), "the fast blink once the whole image is written")
+    t, p = c.command(OTA_FINISH)
+    check(error_of(t, p) == IMAGE_INVALID and wait_pattern("on"),
+          "running after an update which fails ESP-IDF's image check")
+    c.sock.close()
+
+
+def led_tests(first):
+    """The LED commands over the WebSocket, the priority and the RGB LED.
+    first is first_rgb() at the first start. Leaves RESTART_BOOT as the boot
+    colours and the status LED disabled."""
+    c = opened(Client())
+    check(first == ([bytes(3)], (RGB_MAX, [bytes(3)], [bytes(3)])),
+          "at the first start the boot colours are one colour, off, and the on-board RGB LED is set to it")
+    check(leds()[:2] == ("on", True), "the status LED is on while running")
+    check(status_mode(c) == STATUS_AUTO, "GET_STATUS_LED: automatic")
+
+    # The override.
+    check(set_status(c, STATUS_OFF) and status_mode(c) == STATUS_OFF and wait_pattern("off") and
+          not leds()[1], "SET_STATUS_LED off")
+    check(set_status(c, STATUS_ON) and status_mode(c) == STATUS_ON and wait_pattern("on"), "SET_STATUS_LED on")
+    t, p = c.command(SET_STATUS_LED, struct.pack("<H", 3))
+    check(error_of(t, p) == OUT_OF_RANGE and status_mode(c) == STATUS_ON, "SET_STATUS_LED mode 3 is OUT_OF_RANGE")
+    check(set_status(c, STATUS_AUTO) and status_mode(c) == STATUS_AUTO and wait_pattern("on"),
+          "SET_STATUS_LED automatic")
+    check(closes(SET_STATUS_LED, b"\0") and closes(SET_STATUS_LED, b"\0\0\0"),
+          "SET_STATUS_LED of the wrong length closes with 4000")
+    check(closes(GET_STATUS_LED, b"\0"), "GET_STATUS_LED with fields closes with 4000")
+
+    # The disabled setting, and the override over it.
+    check(set_disabled(c, True) and wait_pattern("off"), "STATUS_LED_DISABLED turns the status LED off")
+    t, p = c.command(GET_SETTINGS)
+    check(struct.unpack("<H", p[8:10])[0] & STATUS_LED_DISABLED, "GET_SETTINGS has STATUS_LED_DISABLED")
+    check(set_status(c, STATUS_ON) and wait_pattern("on"), "the override is over the disabled setting")
+    check(set_status(c, STATUS_AUTO) and wait_pattern("off"), "the disabled setting without the override")
+    check(set_disabled(c, False) and wait_pattern("on"), "STATUS_LED_DISABLED cleared")
+
+    # The access point over running, and the override over it.
+    check(qemu_route("/qemu-ap?mode=1") and wait_pattern("ap"), "the access point over running")
+    check(set_status(c, STATUS_ON) and wait_pattern("on"), "the override is over the access point")
+    check(set_status(c, STATUS_AUTO) and set_disabled(c, True) and wait_pattern("off"),
+          "the disabled setting is over the access point")
+    check(set_disabled(c, False) and wait_pattern("ap"), "the access point once enabled again")
+    check(qemu_route("/qemu-ap?mode=0") and wait_pattern("on"), "running once the access point ends")
+
+    # The button's access point and locate over the override.
+    set_status(c, STATUS_OFF)
+    button(30000)
+    check(wait_pattern("button-ap"), "the access point started with the button is over the override")
+    t, p = c.command(LOCATE)
+    check(t == AIRFROG_CMD and p == b"" and wait_pattern("locate"),
+          "LOCATE is over the access point started with the button")
+    button(0)
+    check(closes(LOCATE, b"\0"), "LOCATE with fields closes with 4000")
+
+    # Locate lasts LOCATE_S and starts again when LOCATE is sent during it.
+    start = time.time()
+    c.command(LOCATE)
+    check(wait_pattern("locate"), "LOCATE is over the override")
+    time.sleep(max(0, start + LOCATE_S - 1 - time.time()))
+    check(status_pattern() == "locate", f"locate is displayed {LOCATE_S - 1:.0f} s after LOCATE")
+    time.sleep(max(0, start + LOCATE_S + 1 - time.time()))
+    check(status_pattern() == "off", f"locate ends {LOCATE_S:.0f} s after LOCATE")
+    # c doesn't answer pings while the test waits, so each wait has a new
+    # connection.
+    start = time.time()
+    c.command(LOCATE)
+    time.sleep(LOCATE_S / 2)
+    again = time.time()
+    c.sock.close()
+    c = opened(Client())
+    t, p = c.command(LOCATE)
+    time.sleep(max(0, start + LOCATE_S + 1 - time.time()))
+    check(t == AIRFROG_CMD and status_pattern() == "locate", "LOCATE during the locate pattern starts it again")
+    time.sleep(max(0, again + LOCATE_S + 1 - time.time()))
+    check(status_pattern() == "off", f"locate ends {LOCATE_S:.0f} s after the second LOCATE")
+    c.sock.close()
+    c = opened(Client())
+    set_status(c, STATUS_AUTO)
+    check(wait_pattern("on"), "running once the override is cleared")
+    update_led_tests()
+
+    # The RGB LED. module_led_tests() left two current colours and the boot
+    # colours one colour, off.
+    t, p = c.command(SET_RGB, set_rgb_fields(RGB_CURRENT, [RED, GREEN]))
+    check(t == AIRFROG_CMD and p == b"" and sent() == [RED, GREEN], "SET_RGB CURRENT sends the colours")
+    check(get_rgb(c) == (RGB_MAX, [RED, GREEN], [bytes(3)]), "GET_RGB: the current colours")
+    t, p = c.command(SET_RGB, set_rgb_fields(RGB_CURRENT, [BLUE]))
+    check(t == AIRFROG_CMD and sent() == [BLUE], "SET_RGB sends only its colours")
+    check(get_rgb(c) == (RGB_MAX, [BLUE, GREEN], [bytes(3)]), "LEDs after SET_RGB's colours keep theirs")
+    t, p = c.command(SET_RGB, set_rgb_fields(RGB_BOOT, [GREEN, GREEN, BLUE]))
+    check(t == AIRFROG_CMD and sent() == [BLUE] and get_rgb(c) == (RGB_MAX, [BLUE, GREEN], [GREEN, GREEN, BLUE]),
+          "SET_RGB BOOT stores the boot colours without sending them")
+    every = [bytes([i, 255 - i, i // 2]) for i in range(RGB_MAX)]
+    t, p = c.command(SET_RGB, set_rgb_fields(RGB_CURRENT | RGB_BOOT, every))
+    check(t == AIRFROG_CMD and sent() == every and get_rgb(c) == (RGB_MAX, every, every),
+          f"SET_RGB CURRENT and BOOT with {RGB_MAX} colours")
+    for flags, colours, what in ((0, [RED], "without a flag"), (4 | RGB_CURRENT, [RED], "with a reserved flag"),
+                                 (RGB_CURRENT, [], "CURRENT without colours"),
+                                 (RGB_BOOT, [], "BOOT without colours"),
+                                 (RGB_CURRENT | RGB_BOOT, [], "CURRENT and BOOT without colours"),
+                                 (RGB_BOOT, [RED] * (RGB_MAX + 1), f"with {RGB_MAX + 1} colours")):
+        t, p = c.command(SET_RGB, set_rgb_fields(flags, colours))
+        check(error_of(t, p) == OUT_OF_RANGE, f"SET_RGB {what} is OUT_OF_RANGE")
+    check(sent() == every and get_rgb(c) == (RGB_MAX, every, every), "SET_RGB that fails changes nothing")
+    check(closes(SET_RGB, set_rgb_fields(RGB_CURRENT, [RED], count=2)) and closes(SET_RGB, b"\1\0\1") and
+          closes(SET_RGB, set_rgb_fields(RGB_CURRENT, [RED]) + b"\0"), "SET_RGB of the wrong length closes with 4000")
+    check(closes(GET_RGB, b"\0"), "GET_RGB with fields closes with 4000")
+    t, p = c.command(SET_RGB, set_rgb_fields(RGB_CURRENT | RGB_BOOT, RESTART_BOOT))
+    check(t == AIRFROG_CMD and sent() == RESTART_BOOT and get_rgb(c) == (RGB_MAX, RESTART_BOOT + every[2:], RESTART_BOOT),
+          "SET_RGB CURRENT and BOOT")
+    check(set_disabled(c, True) and wait_pattern("off"), "the status LED disabled for the restart")
+    c.sock.close()
+
+
+def led_restarted():
+    """What led_tests() left, after the restart."""
+    c = opened(Client())
+    check(sent() == RESTART_BOOT, "the boot colours are sent at Airfrog's start")
+    check(get_rgb(c) == (RGB_MAX, RESTART_BOOT, RESTART_BOOT), "GET_RGB after the restart")
+    check(wait_pattern("off"), "STATUS_LED_DISABLED is applied at Airfrog's start")
+    check(status_mode(c) == STATUS_AUTO, "the override doesn't survive a restart")
+    check(set_disabled(c, False) and wait_pattern("on"), "STATUS_LED_DISABLED cleared after the restart")
+    c.sock.close()
+
+
+def module_led_tests(c):
+    """afx_status_led_set(), afx_rgb_set() and their afx_airfrog_get()
+    commands, from qemu-module."""
+    t, p = ext_cmd(c, b"j" + struct.pack("<H", STATUS_OFF))
+    check(result_of(t, p) == 0 and status_mode(c) == STATUS_OFF and wait_pattern("off"),
+          "afx_status_led_set() off")
+    t, p = ext_cmd(c, b"g" + struct.pack("<H", GET_STATUS_LED))
+    check(result_of(t, p) == 0 and p[4:] == struct.pack("<IH", 2, STATUS_OFF), "afx_airfrog_get() GET_STATUS_LED")
+    t, p = ext_cmd(c, b"j" + struct.pack("<H", 3))
+    check(result_of(t, p) == ERR_OUT_OF_RANGE and status_mode(c) == STATUS_OFF,
+          "afx_status_led_set() mode 3 is OUT_OF_RANGE")
+    t, p = ext_cmd(c, b"j" + struct.pack("<H", STATUS_AUTO))
+    check(result_of(t, p) == 0 and status_mode(c) == STATUS_AUTO and wait_pattern("on"),
+          "afx_status_led_set() automatic")
+
+    before = get_rgb(c)
+    t, p = ext_cmd(c, b"J" + struct.pack("<H", RGB_CURRENT) + GREEN + BLUE)
+    check(result_of(t, p) == 0 and note(c) == b"rgb\0\0\0\0" and sent() == [GREEN, BLUE],
+          "afx_rgb_set() CURRENT and its completion")
+    t, p = ext_cmd(c, b"g" + struct.pack("<H", GET_RGB))
+    want = [GREEN, BLUE] + before[1][2:]
+    check(result_of(t, p) == 0 and rgb_of(p[8:]) == (RGB_MAX, want, before[2]), "afx_airfrog_get() GET_RGB")
+    t, p = ext_cmd(c, b"K" + struct.pack("<H", RGB_BOOT) + RED)
+    check(p == struct.pack("<ii", 0, ERR_IN_PROGRESS) and note(c) == b"rgb\0\0\0\0",
+          "a second afx_rgb_set() while one is in progress is IN_PROGRESS")
+    check(get_rgb(c) == (RGB_MAX, want, [RED]) and sent() == [GREEN, BLUE], "afx_rgb_set() BOOT")
+    t, p = ext_cmd(c, b"J" + struct.pack("<H", RGB_BOOT) + bytes(3))
+    check(result_of(t, p) == 0 and note(c) == b"rgb\0\0\0\0" and get_rgb(c) == (RGB_MAX, want, [bytes(3)]),
+          "afx_rgb_set() BOOT and its completion")
+    for flags, colours, what in ((0, [RED], "without a flag"), (RGB_BOOT | 0x100, [RED], "with a reserved flag"),
+                                 (RGB_CURRENT, [], "CURRENT without colours"),
+                                 (RGB_BOOT, [], "BOOT without colours"),
+                                 (RGB_CURRENT, [RED] * (RGB_MAX + 1), f"with {RGB_MAX + 1} colours")):
+        t, p = ext_cmd(c, b"J" + struct.pack("<H", flags) + b"".join(colours))
+        check(result_of(t, p) == ERR_OUT_OF_RANGE and note(c, 0.3) is None,
+              f"afx_rgb_set() {what} is OUT_OF_RANGE")
+
+
 def restarted():
     check(wait_for_server(), "Airfrog's home page is served after the restart")
+    led_restarted()
     c = opened(Client())
     check(module_state(c, b"qemu-module") == (RUNNING, 0), "qemu-module is started at Airfrog's start")
     check(module_state(c, b"qemu-idle") == (STOPPED, STOPPED_BY_EXTENSION) and
@@ -2106,6 +2420,7 @@ def wait_for_server():
 
 def main():
     check(wait_for_server(), "Airfrog's home page is served")
+    first = first_rgb()
 
     # Host and Origin
     check(status_of(f"GET / HTTP/1.1\r\nHost: {HOST}.local:80\r\n\r\n") == 200, "Host airfrog.local:80")
@@ -2237,7 +2552,7 @@ def main():
           "GET_PIN_MAP of the Blue Pill")
     t, p = c.command(SET_SETTINGS, struct.pack("<IHHHHIHH", 0, 10001, 1000, 0, 0, 3600, 10, 0))
     check(error_of(t, p) == OUT_OF_RANGE, "SET_SETTINGS with a boot window over 10 s is OUT_OF_RANGE")
-    t, p = c.command(SET_SETTINGS, struct.pack("<IHHHHIHH", 0, 0xFFFF, 1000, 4, 0, 3600, 10, 0))
+    t, p = c.command(SET_SETTINGS, struct.pack("<IHHHHIHH", 0, 0xFFFF, 1000, 8, 0, 3600, 10, 0))
     check(error_of(t, p) == OUT_OF_RANGE, "SET_SETTINGS with a reserved flag is OUT_OF_RANGE")
     t, p = c.command(SET_SETTINGS, struct.pack("<IHHHHIHH", 0x101, 200, 500, 2, 0, 3600, 10, 0))
     check(t == AIRFROG_CMD and p == b"", "SET_SETTINGS fire-24-d, recovery off and WiFi power save on")
@@ -2506,6 +2821,8 @@ def main():
     check(f.status == 101 and hello(f)["rev"] == 1, "a session that closes frees its place")
     for f in full[:15]:
         f.sock.close()
+
+    led_tests(first)
 
     print(f"{failures} failed")
     return 1 if failures else 0

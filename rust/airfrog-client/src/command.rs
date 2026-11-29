@@ -20,6 +20,10 @@ const CMD_TIMEOUT: Duration = Duration::from_secs(10);
 /// The limit on OTA_FINISH and EXT_FINISH, which check an image.
 const FINISH_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// The settings flags [`Settings`] has a field for.
+const SETTINGS_FLAGS: u16 =
+    SETTING_RECOVERY | SETTING_WIFI_POWER_SAVE | SETTING_STATUS_LED_DISABLED;
+
 /// GET_HW_INFO's response.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HwInfo {
@@ -198,6 +202,7 @@ pub struct Settings {
     pub change_check_ms: u16,
     pub recovery: bool,
     pub wifi_power_save: bool,
+    pub status_led_disabled: bool,
     /// The flags this crate doesn't define, which SET_SETTINGS sends back
     /// unchanged.
     pub other_flags: u16,
@@ -300,6 +305,27 @@ pub struct ExtensionFlags {
     pub tab: bool,
 }
 
+/// GET_RGB's response.  Each colour is red, green and blue, and the first is
+/// the on-board LED's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rgb {
+    /// The most colours SET_RGB accepts.
+    pub max_count: u16,
+    /// The current RGB LED colours.
+    pub colours: Vec<[u8; 3]>,
+    /// The boot colours, at least one.
+    pub boot_colours: Vec<[u8; 3]>,
+}
+
+/// SET_RGB's flags.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RgbFlags {
+    /// Set the current RGB LED colours.
+    pub current: bool,
+    /// Store the boot colours.
+    pub boot: bool,
+}
+
 /// Reads a response's fields in order.
 struct Fields<'a> {
     p: &'a [u8],
@@ -348,6 +374,14 @@ impl<'a> Fields<'a> {
     fn text(&mut self) -> Result<String> {
         let len = usize::from(self.u16()?);
         Ok(String::from_utf8_lossy(self.take(len)?).into_owned())
+    }
+
+    /// A count, then that many colours.
+    fn colours(&mut self) -> Result<Vec<[u8; 3]>> {
+        let count = self.u16()?;
+        (0..count)
+            .map(|_| Ok(self.take(RGB_COLOUR_LEN)?.try_into().unwrap()))
+            .collect()
     }
 }
 
@@ -627,7 +661,8 @@ impl Airfrog {
             change_check_ms,
             recovery: flags & SETTING_RECOVERY != 0,
             wifi_power_save: flags & SETTING_WIFI_POWER_SAVE != 0,
-            other_flags: flags & !(SETTING_RECOVERY | SETTING_WIFI_POWER_SAVE),
+            status_led_disabled: flags & SETTING_STATUS_LED_DISABLED != 0,
+            other_flags: flags & !SETTINGS_FLAGS,
             boot_window_auto_ms: f.u16()?,
             wifi_rescan_s: f.u32()?,
             wifi_rescan_db: f.u16()?,
@@ -649,12 +684,15 @@ impl Airfrog {
             SETTINGS_CHANGE_CHECK_MS_OFFSET,
             s.change_check_ms,
         );
-        let mut flags = s.other_flags & !(SETTING_RECOVERY | SETTING_WIFI_POWER_SAVE);
+        let mut flags = s.other_flags & !SETTINGS_FLAGS;
         if s.recovery {
             flags |= SETTING_RECOVERY;
         }
         if s.wifi_power_save {
             flags |= SETTING_WIFI_POWER_SAVE;
+        }
+        if s.status_led_disabled {
+            flags |= SETTING_STATUS_LED_DISABLED;
         }
         put_u16(&mut fields, SETTINGS_FLAGS_OFFSET, flags);
         fields[SETTINGS_WIFI_RESCAN_S_OFFSET..SETTINGS_WIFI_RESCAN_S_OFFSET + 4]
@@ -847,6 +885,54 @@ impl Airfrog {
         self.cmd(CMD_EXT_REMOVE, &text_fields(name)?)
             .await
             .map(|_| ())
+    }
+
+    /// GET_STATUS_LED: the status LED override.
+    pub async fn status_led(&self) -> Result<StatusLedMode> {
+        let r = self.cmd(CMD_GET_STATUS_LED, &[]).await?;
+        Ok(StatusLedMode(Fields::new(&r).u16()?))
+    }
+
+    /// SET_STATUS_LED.  [`StatusLedMode::AUTO`] clears the override.
+    pub async fn set_status_led(&self, mode: StatusLedMode) -> Result<()> {
+        let mut fields = vec![0; SET_STATUS_LED_LEN];
+        put_u16(&mut fields, SET_STATUS_LED_MODE_OFFSET, mode.0);
+        self.cmd(CMD_SET_STATUS_LED, &fields).await.map(|_| ())
+    }
+
+    /// LOCATE.
+    pub async fn locate(&self) -> Result<()> {
+        self.cmd(CMD_LOCATE, &[]).await.map(|_| ())
+    }
+
+    /// GET_RGB.
+    pub async fn rgb(&self) -> Result<Rgb> {
+        let r = self.cmd(CMD_GET_RGB, &[]).await?;
+        let mut f = Fields::new(&r);
+        Ok(Rgb {
+            max_count: f.u16()?,
+            colours: f.colours()?,
+            boot_colours: f.colours()?,
+        })
+    }
+
+    /// SET_RGB with `colours`, each red, green and blue, starting with the
+    /// on-board LED's.  Storing the boot colours fails with
+    /// [`AirfrogError::NoSpace`] when Airfrog's settings storage is full.
+    pub async fn set_rgb(&self, flags: RgbFlags, colours: &[[u8; 3]]) -> Result<()> {
+        let count = u16::try_from(colours.len()).map_err(|_| AirfrogError::OutOfRange)?;
+        let mut bits = 0;
+        if flags.current {
+            bits |= RGB_CURRENT;
+        }
+        if flags.boot {
+            bits |= RGB_BOOT;
+        }
+        let mut fields = vec![0; SET_RGB_HEAD];
+        put_u16(&mut fields, SET_RGB_FLAGS_OFFSET, bits);
+        put_u16(&mut fields, SET_RGB_COUNT_OFFSET, count);
+        fields.extend(colours.iter().flatten());
+        self.cmd(CMD_SET_RGB, &fields).await.map(|_| ())
     }
 }
 

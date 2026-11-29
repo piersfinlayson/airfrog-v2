@@ -187,7 +187,31 @@ bool recovery_press(recovery_press_t *p, bool pressed, uint32_t ms) {
     return p->counted;
 }
 
+static bool blink(uint32_t ms, uint32_t half_ms) {
+    return (ms / half_ms) % 2 == 1;
+}
+
+static void erase_settings(const recovery_io_t *io) {
+    uint32_t start = io->now_ms(io->ctx);
+    bool erasing = true;
+    for (;;) {
+        uint32_t ms = io->now_ms(io->ctx) - start;
+        if (!erasing && ms >= RECOVERY_ERASE_BLINK_MS) {
+            break;
+        }
+        io->status_led(io->ctx, blink(ms, RECOVERY_FAST_BLINK_MS));
+        io->feed_watchdog(io->ctx);
+        if (erasing) {
+            erasing = io->erase_block(io->ctx);
+        } else {
+            io->sleep_ms(io->ctx, RECOVERY_BUTTON_POLL_MS);
+        }
+    }
+    io->status_led(io->ctx, true);
+}
+
 recovery_boot_t recovery_hook(const recovery_io_t *io) {
+    io->status_led(io->ctx, true);
     uint8_t sector[RECOVERY_SECTOR_LEN];
     bool enabled = io->read_sector(io->ctx, sector) && recovery_enabled(sector);
     if (enabled && (!io->line(io->ctx, RECOVERY_J1_10) ||
@@ -216,13 +240,15 @@ recovery_boot_t recovery_hook(const recovery_io_t *io) {
             io->feed_watchdog(io->ctx);
             recovery_button_t b = recovery_button(io->button(io->ctx), ms);
             if (b == RECOVERY_BUTTON_RELEASED) {
+                io->status_led(io->ctx, true);
                 io->record(io->ctx, RECOVERY_REASON_BUTTON);
                 return RECOVERY_BOOT_NORMAL;
             }
             if (b == RECOVERY_BUTTON_HELD) {
-                io->erase_settings(io->ctx);
+                erase_settings(io);
                 break;
             }
+            io->status_led(io->ctx, blink(ms, RECOVERY_SLOW_BLINK_MS));
             io->sleep_ms(io->ctx, RECOVERY_BUTTON_POLL_MS);
         }
     }

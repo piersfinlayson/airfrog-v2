@@ -186,6 +186,11 @@ pub const CMD_REMOVE_AUTHORISED_WEBSITE: u16 = 0x21;
 pub const CMD_ADD_HOST_ALIAS: u16 = 0x22;
 pub const CMD_REMOVE_HOST_ALIAS: u16 = 0x23;
 pub const CMD_SET_WIFI_AP: u16 = 0x24;
+pub const CMD_GET_STATUS_LED: u16 = 0x25;
+pub const CMD_SET_STATUS_LED: u16 = 0x26;
+pub const CMD_LOCATE: u16 = 0x27;
+pub const CMD_GET_RGB: u16 = 0x28;
+pub const CMD_SET_RGB: u16 = 0x29;
 
 // HELLO's flags.
 /// Airfrog has a password.
@@ -384,6 +389,38 @@ impl PinLevel {
 // GET_SETTINGS and SET_SETTINGS's flags.
 pub const SETTING_RECOVERY: u16 = 0x0001;
 pub const SETTING_WIFI_POWER_SAVE: u16 = 0x0002;
+pub const SETTING_STATUS_LED_DISABLED: u16 = 0x0004;
+
+/// GET_STATUS_LED's and SET_STATUS_LED's mode.
+#[repr(transparent)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct StatusLedMode(pub u16);
+
+impl StatusLedMode {
+    /// No override.
+    pub const AUTO: Self = Self(0);
+    pub const OFF: Self = Self(1);
+    pub const ON: Self = Self(2);
+
+    /// Every value with a name.
+    pub const ALL: &[Self] = &[Self::AUTO, Self::OFF, Self::ON];
+
+    /// The value's name, or `None` for a value without one.
+    pub const fn name(self) -> Option<&'static str> {
+        match self.0 {
+            0 => Some("AUTO"),
+            1 => Some("OFF"),
+            2 => Some("ON"),
+            _ => None,
+        }
+    }
+}
+
+// SET_RGB's flags.
+/// Set the current RGB LED colours.
+pub const RGB_CURRENT: u16 = 0x0001;
+/// Store the boot colours.
+pub const RGB_BOOT: u16 = 0x0002;
 
 // WIFI_SCAN's flags.
 /// Start a scan, unless one is running.
@@ -426,7 +463,7 @@ pub const WASM_NOT_STARTED: u16 = 3;
 
 // GET_EXTENSIONS's reasons a WASM module is stopped or not started.
 pub const WASM_REASON_NONE: u16 = 0;
-pub const WASM_REASON_RAN_TOO_LONG: u16 = 1;
+pub const WASM_REASON_TIMED_OUT: u16 = 1;
 pub const WASM_REASON_CRASHED: u16 = 2;
 pub const WASM_REASON_NOT_ENOUGH_MEMORY: u16 = 3;
 /// Built for another WAMR version.
@@ -561,7 +598,7 @@ pub mod text {
     pub const INSTALL_IN_PROGRESS: &str = "Extension install already in progress.";
     pub const EXTENSION_INVALID: &str = "Invalid extension.";
     pub const EXTENSION_UNSUPPORTED: &str = "Extension not supported by this Airfrog.";
-    pub const NO_SPACE: &str = "No room for the extension. Remove an extension, then try again.";
+    pub const NO_SPACE: &str = "Not enough space on Airfrog.";
     pub const IMAGE_INVALID: &str = "Invalid firmware file.";
     pub const NOT_PERMITTED: &str = "Not permitted over this connection.";
     pub const SIGNATURE_INVALID: &str = "Invalid signature.";
@@ -759,6 +796,30 @@ pub const SETTINGS_WIFI_RESCAN_S_OFFSET: usize = 12;
 pub const SETTINGS_WIFI_RESCAN_DB_OFFSET: usize = 16;
 pub const SETTINGS_RESERVED_OFFSET: usize = 18;
 pub const SETTINGS_LEN: usize = 20;
+
+// GET_STATUS_LED's response.
+pub const STATUS_LED_MODE_OFFSET: usize = 0;
+pub const STATUS_LED_LEN: usize = 2;
+
+// SET_STATUS_LED's fields.
+pub const SET_STATUS_LED_MODE_OFFSET: usize = 0;
+pub const SET_STATUS_LED_LEN: usize = 2;
+
+// GET_RGB's response.
+pub const RGB_MAX_COUNT_OFFSET: usize = 0;
+pub const RGB_COUNT_OFFSET: usize = 2;
+pub const RGB_HEAD: usize = 4;
+
+// A colour of GET_RGB and SET_RGB.
+pub const RGB_COLOUR_RED_OFFSET: usize = 0;
+pub const RGB_COLOUR_GREEN_OFFSET: usize = 1;
+pub const RGB_COLOUR_BLUE_OFFSET: usize = 2;
+pub const RGB_COLOUR_LEN: usize = 3;
+
+// SET_RGB's fields.
+pub const SET_RGB_FLAGS_OFFSET: usize = 0;
+pub const SET_RGB_COUNT_OFFSET: usize = 2;
+pub const SET_RGB_HEAD: usize = 4;
 
 // OTA_BEGIN's fields.
 pub const OTA_BEGIN_SIZE_OFFSET: usize = 0;

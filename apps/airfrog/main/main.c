@@ -10,6 +10,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "leds.h"
 #include "serial_task.h"
 #include "nvs_flash.h"
 #include "ota.h"
@@ -52,10 +53,14 @@ void app_main(void) {
     }
 
     init_nvs();
+    esp_err_t err = leds_start();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "LEDs start failed (%s)", esp_err_to_name(err));
+    }
     ota_start();
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_err_t err = server_start(recovery_boot);
+    err = server_start(recovery_boot);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Server start failed (%s)", esp_err_to_name(err));
     }

@@ -14,7 +14,7 @@ use airfrog_client::{AirfrogError, Extension, ExtensionFlags, Interface, WasmSta
 use crate::args::{
     AvailableExtensionListArgs, ExtensionInstallArgs, ExtensionNameArgs, ExtensionUpdateArgs,
 };
-use crate::format::{block, joined};
+use crate::format::{block, joined, verbose_line};
 use crate::manifest::{
     ExtensionEntry, ExtensionImage, ExtensionsManifest, Metadata, download_file, read_file, version,
 };
@@ -186,6 +186,7 @@ async fn install(
                 Error::message(text::extension::unsupported(name))
             }
             AirfrogError::NotPermitted => Error::message(text::extension::UNSIGNED_NOT_PERMITTED),
+            AirfrogError::NoSpace => Error::message(text::extension::NO_SPACE),
             e => s.fail(e),
         })
 }
@@ -341,11 +342,12 @@ fn progress(ctx: &mut Context<'_>, existing: bool, m: &Metadata) {
 }
 
 fn done(ctx: &mut Context<'_>, existing: bool, m: &Metadata) {
-    ctx.console.line(&if existing {
+    let line = if existing {
         text::extension::updated(&m.name, &m.version)
     } else {
         text::extension::installed(&m.name, &m.version)
-    });
+    };
+    verbose_line(ctx, &line);
 }
 
 /// The start of a zip file, and so of an extension package.
@@ -539,7 +541,7 @@ pub(crate) async fn cmd_remove(
         .remove_extension(name)
         .await
         .map_err(|e| s.fail(e))?;
-    ctx.console.line(&text::extension::removed(name));
+    verbose_line(ctx, &text::extension::removed(name));
     Ok(())
 }
 

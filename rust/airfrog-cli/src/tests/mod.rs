@@ -10,6 +10,7 @@
 mod airfrog;
 mod commission;
 mod extensions;
+mod led;
 mod manifests;
 #[cfg(feature = "recovery")]
 mod recovery;
@@ -332,6 +333,16 @@ pub(crate) async fn run_with(
         lines: console.lines,
         record,
     }
+}
+
+/// `--verbose`, or nothing.
+pub(crate) fn flag(verbose: bool) -> &'static str {
+    if verbose { " --verbose" } else { "" }
+}
+
+/// `line` where `verbose`, otherwise no lines.
+pub(crate) fn only_verbose(verbose: bool, line: impl Into<String>) -> Vec<String> {
+    verbose.then(|| line.into()).into_iter().collect()
 }
 
 /// Runs `line` against a fake Airfrog with `config`, without manifests.

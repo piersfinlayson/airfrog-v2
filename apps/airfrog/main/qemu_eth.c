@@ -4,9 +4,26 @@
 
 #include "qemu_eth.h"
 
+#include <stdatomic.h>
+
 #include "esp_eth.h"
 #include "esp_eth_mac_openeth.h"
+#include "esp_event.h"
 #include "esp_netif.h"
+
+static atomic_bool joined;
+
+static void ip_event(void *arg, esp_event_base_t base, int32_t id,
+                     void *data) {
+    (void)arg;
+    (void)base;
+    (void)data;
+    atomic_store(&joined, id == IP_EVENT_ETH_GOT_IP);
+}
+
+bool qemu_eth_joined(void) {
+    return atomic_load(&joined);
+}
 
 esp_err_t qemu_eth_start(void) {
     eth_mac_config_t mac_cfg = ETH_MAC_DEFAULT_CONFIG();
@@ -23,6 +40,14 @@ esp_err_t qemu_eth_start(void) {
     esp_netif_config_t netif_cfg = ESP_NETIF_DEFAULT_ETH();
     esp_netif_t *netif = esp_netif_new(&netif_cfg);
     err = esp_netif_attach(netif, esp_eth_new_netif_glue(eth));
+    if (err == ESP_OK) {
+        err = esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP,
+                                         ip_event, NULL);
+    }
+    if (err == ESP_OK) {
+        err = esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_LOST_IP,
+                                         ip_event, NULL);
+    }
     if (err != ESP_OK) {
         return err;
     }

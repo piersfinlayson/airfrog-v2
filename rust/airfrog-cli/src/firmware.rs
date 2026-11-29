@@ -8,7 +8,7 @@ use airfrog_client::{AirfrogError, HwInfo, Interface};
 use sha2::{Digest, Sha256};
 
 use crate::args::ProgramArgs;
-use crate::format::block;
+use crate::format::{block, verbose_line};
 use crate::manifest::{
     FirmwareManifest, Release, airfrog_firmware, download_file, file_name, read_file,
 };
@@ -183,18 +183,12 @@ pub(crate) async fn is_signed_factory(ctx: &Context<'_>, image: &[u8]) -> bool {
     }
 }
 
-/// The firmware manifest's release `version` of `model`'s Airfrog
-/// firmware, or its latest release: the version, and the image and its
-/// signature, checked.  Downloading displays the version.
+/// `release` of `model`'s Airfrog firmware: the version, and the image and
+/// its signature, checked.
 pub(crate) async fn release_image(
-    ctx: &mut Context<'_>,
-    manifest: &FirmwareManifest,
-    version: Option<&str>,
+    release: &Release,
     model: u16,
 ) -> Result<(String, Signed), Error> {
-    let release = find_release(manifest, version, model)?;
-    ctx.console
-        .line(&text::program::downloading(&release.version));
     let file = download_file(&release.image).await?;
     let (_, signed) = read_firmware(file, model, file_name(&release.image.url))?;
     Ok((release.version.clone(), signed))
@@ -229,7 +223,9 @@ pub(crate) async fn cmd_program(ctx: &mut Context<'_>, args: &ProgramArgs) -> Re
         }
         None => {
             let manifest = ctx.manifests.firmware().await?;
-            release_image(ctx, &manifest, args.version.as_deref(), hw.model).await?
+            let release = find_release(&manifest, args.version.as_deref(), hw.model)?;
+            verbose_line(ctx, &text::program::downloading(&release.version));
+            release_image(release, hw.model).await?
         }
     };
     let signature = signed.signature_for(&s.airfrog);

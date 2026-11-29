@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Build and run the host tests of components/protocol, components/bootrom,
-# components/target, components/extensions and components/recovery, into OUT.
+# components/target, components/extensions, components/leds and
+# components/recovery, into OUT.
 # The bootrom and target tests run against swdhost's simulated target, the
 # relay and target tests against test/model.c's model of One ROM's I2C device,
 # and the factory app's request handling against the recovery firmware's own
@@ -97,6 +98,12 @@ MONO=(-I"${MONOCYPHER}" -I"${MONOCYPHER}/optional" "${OUT}/monocypher.o"
     "${ROOT}"/test/model.c \
     -o "${OUT}/target-test"
 "${OUT}/target-test"
+
+"${CC:-cc}" "${FLAGS[@]}" -I"${ROOT}/components/leds" -I"${ROOT}/components/protocol" \
+    -I"${ROOT}/components/recovery" -I"${ROOT}/test" \
+    "${ROOT}"/components/leds/status_led.c "${ROOT}"/test/leds_test.c \
+    -o "${OUT}/leds-test"
+"${OUT}/leds-test"
 
 "${CC:-cc}" "${FLAGS[@]}" -I"${ROOT}/components/recovery" -I"${ROOT}/components/protocol" \
     -I"${ROOT}/test" "${ROOT}"/components/recovery/pattern.c "${ROOT}"/test/recovery_test.c \

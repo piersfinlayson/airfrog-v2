@@ -14,8 +14,11 @@
 #include "proto.h"
 
 // Every flag of GET_SETTINGS and SET_SETTINGS.
-#define AF_SETTING_FLAGS \
-    (AF_SETTINGS_FLAG_RECOVERY | AF_SETTINGS_FLAG_WIFI_POWER_SAVE)
+#define AF_SETTING_FLAGS                                           \
+    (AF_SETTINGS_FLAG_RECOVERY | AF_SETTINGS_FLAG_WIFI_POWER_SAVE | \
+     AF_SETTINGS_FLAG_STATUS_LED_DISABLED)
+// GET_RGB's max_count.
+#define AF_RGB_MAX 64u
 // The commit text's limit, the length of a full git commit hash.
 #define AF_COMMIT_MAX 40u
 
@@ -113,6 +116,14 @@ typedef struct af_settings {
     uint32_t wifi_rescan_s;
     uint16_t wifi_rescan_db;
 } af_settings_t;
+
+// The current RGB LED colours and the boot colours, red, green and blue each.
+typedef struct af_rgb {
+    uint16_t count;
+    uint8_t colours[AF_RGB_MAX][AF_RGB_COLOUR_LEN];
+    uint16_t boot_count;
+    uint8_t boot[AF_RGB_MAX][AF_RGB_COLOUR_LEN];
+} af_rgb_t;
 
 typedef enum af_ota_result {
     AF_OTA_OK,
@@ -222,6 +233,19 @@ typedef struct af_platform {
     // Whether the 5 minutes of the access point started with the recovery
     // button are running.
     bool (*button_running)(void *ctx);
+    // The status LED override, an af_status_led_mode_t.
+    uint16_t (*status_led_get)(void *ctx);
+    void (*status_led_set)(void *ctx, uint16_t mode);
+    // Starts the locate pattern, or starts it again.
+    void (*locate)(void *ctx);
+    // boot_count is at least 1.
+    void (*rgb_get)(void *ctx, af_rgb_t *rgb);
+    // Stores count boot colours, count at least 1. Returns 0, AF_ERR_NO_SPACE
+    // when the settings storage is full, or AF_ERR_INTERNAL_ERROR.
+    af_err_t (*rgb_save_boot)(void *ctx, const uint8_t *colours,
+                              uint16_t count);
+    // Sets the first count RGB LEDs, count at least 1.
+    void (*rgb_set)(void *ctx, const uint8_t *colours, uint16_t count);
 } af_platform_t;
 
 #define AF_COMMAND_REPLY_MAX \
@@ -235,6 +259,9 @@ _Static_assert(AF_COMMAND_REPLY_MAX >=
 _Static_assert(AF_MAX_REQUEST >= AF_HEADER_LEN + AF_AIRFROG_CMD_HEAD +
                                      AF_COMMAND_REPLY_MAX,
                "SET_AUTHORISED_WEBSITES fits a request");
+_Static_assert(AF_COMMAND_REPLY_MAX >=
+                   AF_RGB_HEAD + 2u + 2u * AF_RGB_MAX * AF_RGB_COLOUR_LEN,
+               "GET_RGB's response fits the reply");
 
 // Whether s is a hostname: 1 to 63 ASCII letters, digits and hyphens, not
 // starting or ending with a hyphen.
@@ -258,6 +285,15 @@ bool af_rescan_valid(uint32_t s);
 
 // Whether db is a rescan threshold SET_SETTINGS accepts.
 bool af_rescan_db_valid(uint16_t db);
+
+// Whether SET_RGB accepts flags and count.
+bool af_rgb_valid(uint16_t flags, uint32_t count);
+
+// Reads the boot colours from the stored blob[0..len), len 0 without one,
+// into colours, which holds AF_RGB_MAX colours, and count. A blob of the wrong
+// length, or with a count of 0 or over AF_RGB_MAX, reads as one colour, off.
+void af_rgb_boot_parse(const uint8_t *blob, size_t len, uint8_t *colours,
+                       uint16_t *count);
 
 // Whether an interface is the access point, in any of its states.
 bool af_interface_ap(af_interface_t interface);

@@ -60,6 +60,8 @@ typedef struct request_flash {
     bool (*select)(void *ctx);
     // Erases the nvs, extensions and ext_values partitions.
     bool (*erase_settings)(void *ctx);
+    // The settings erase or the firmware install is starting.
+    void (*action_started)(void *ctx);
     // A line of Airfrog's log over serial.
     void (*log)(void *ctx, const char *line);
 } request_flash_t;

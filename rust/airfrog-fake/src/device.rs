@@ -12,6 +12,9 @@ use crate::awp::{self, ApState, CloseCode, Command, ErrorCode, Interface};
 /// IMAGE_MODEL_OFFSET + 2. airfrog-cli's tests check it.
 pub const IMAGE_HEAD_LEN: usize = 290;
 
+/// The most colours SET_RGB accepts, GET_RGB's max_count.
+pub const RGB_MAX_COUNT: u16 = 64;
+
 /// An installed extension.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FakeExtension {
@@ -129,6 +132,22 @@ pub struct Device {
     pub release_keys: Vec<[u8; awp::RELEASE_KEY_LEN]>,
     /// HELLO's manifest_url.
     pub manifest_url: String,
+
+    /// The status LED override, a [`awp::StatusLedMode`].  A restart clears
+    /// it.
+    pub status_led: u16,
+    /// The LOCATEs received.
+    pub locates: usize,
+    /// The current RGB LED colours, at least one.  A restart sets them to the
+    /// boot colours.
+    pub rgb: Vec<[u8; 3]>,
+    /// The boot colours, at least one.
+    pub rgb_boot: Vec<[u8; 3]>,
+    /// The ERROR storing the boot colours fails with.  `None` stores them.
+    pub rgb_boot_error: Option<ErrorCode>,
+    /// The largest extension image EXT_BEGIN has a free region for.  `None`
+    /// for any size.
+    pub ext_free: Option<u32>,
 }
 
 /// The state of a scan, a firmware update and an extension install in
@@ -225,6 +244,12 @@ impl Default for Device {
             passwords: Vec::new(),
             release_keys: Vec::new(),
             manifest_url: String::new(),
+            status_led: awp::StatusLedMode::AUTO.0,
+            locates: 0,
+            rgb: vec![[0; 3]],
+            rgb_boot: vec![[0; 3]],
+            rgb_boot_error: None,
+            ext_free: None,
         }
     }
 }
@@ -662,7 +687,7 @@ impl Device {
                 let rescan_db = r.u16()?;
                 let reserved = r.u16()?;
                 r.end()?;
-                let known = awp::SettingsFlag::RECOVERY.0 | awp::SettingsFlag::WIFI_POWER_SAVE.0;
+                let known = awp::SettingsFlag::ALL.iter().fold(0, |all, f| all | f.0);
                 if (board != 0 && !self.boards.iter().any(|b| b.0 == board))
                     || (boot_window > awp::BOOT_WINDOW_MAX_MS
                         && boot_window != awp::BOOT_WINDOW_AUTO)
@@ -775,7 +800,7 @@ impl Device {
                 {
                     return fail(ErrorCode::SIGNATURE_INVALID);
                 }
-                self.restarts += 1;
+                self.restart();
                 if !self.ota_fails_to_boot {
                     self.sha256 = sha256(&image);
                     self.ota_pending = true;
@@ -846,7 +871,7 @@ impl Device {
                 {
                     return fail(ErrorCode::OUT_OF_RANGE);
                 }
-                self.restarts += 1;
+                self.restart();
                 Ok((Vec::new(), After::Close(CloseCode::GOING_AWAY)))
             }
             Command::GET_EXTENSIONS => {
@@ -885,6 +910,9 @@ impl Device {
                     && !matches!(interface, Interface::SERIAL | Interface::AP_BUTTON)
                 {
                     return fail(ErrorCode::NOT_PERMITTED);
+                }
+                if self.ext_free.is_some_and(|free| size > free) {
+                    return fail(ErrorCode::NO_SPACE);
                 }
                 p.install = Some(Upload {
                     size,
@@ -946,8 +974,72 @@ impl Device {
                 }
                 done(Vec::new())
             }
+            Command::GET_STATUS_LED => {
+                empty(&r)?;
+                done(self.status_led.to_le_bytes().to_vec())
+            }
+            Command::SET_STATUS_LED => {
+                let mode = r.u16()?;
+                r.end()?;
+                if awp::StatusLedMode(mode).name().is_none() {
+                    return fail(ErrorCode::OUT_OF_RANGE);
+                }
+                self.status_led = mode;
+                done(Vec::new())
+            }
+            Command::LOCATE => {
+                empty(&r)?;
+                self.locates += 1;
+                done(Vec::new())
+            }
+            Command::GET_RGB => {
+                empty(&r)?;
+                let mut out = RGB_MAX_COUNT.to_le_bytes().to_vec();
+                for colours in [&self.rgb, &self.rgb_boot] {
+                    out.extend_from_slice(&(colours.len() as u16).to_le_bytes());
+                    out.extend(colours.iter().flatten());
+                }
+                done(out)
+            }
+            Command::SET_RGB => {
+                let flags = r.u16()?;
+                let count = r.u16()?;
+                let colours = (0..count)
+                    .map(|_| Ok(r.take(awp::RGB_COLOUR_LEN)?.try_into().unwrap()))
+                    .collect::<Result<Vec<[u8; 3]>, Failed>>()?;
+                r.end()?;
+                let (current, boot) = (awp::RgbFlag::CURRENT.0, awp::RgbFlag::BOOT.0);
+                if flags & (current | boot) == 0
+                    || flags & !(current | boot) != 0
+                    || count == 0
+                    || count > RGB_MAX_COUNT
+                {
+                    return fail(ErrorCode::OUT_OF_RANGE);
+                }
+                if flags & boot != 0 {
+                    if let Some(code) = self.rgb_boot_error {
+                        return fail(code);
+                    }
+                    self.rgb_boot = colours.clone();
+                }
+                if flags & current != 0 {
+                    if self.rgb.len() < colours.len() {
+                        self.rgb.resize(colours.len(), [0; 3]);
+                    }
+                    self.rgb[..colours.len()].copy_from_slice(&colours);
+                }
+                done(Vec::new())
+            }
             _ => Err(Failed::Protocol),
         }
+    }
+
+    /// Airfrog restarts: the status LED override is cleared and the boot
+    /// colours are applied.
+    fn restart(&mut self) {
+        self.restarts += 1;
+        self.status_led = awp::StatusLedMode::AUTO.0;
+        self.rgb = self.rgb_boot.clone();
     }
 }
 

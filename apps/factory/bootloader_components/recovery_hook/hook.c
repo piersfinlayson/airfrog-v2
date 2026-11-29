@@ -37,6 +37,16 @@ typedef struct hook {
     bool settled;
     // A line read low.
     bool low;
+    bool clock_started;
+    uint32_t ms;
+    // The cycle count at ms.
+    uint32_t ms_cycles;
+    // The settings partition being erased, the next to erase and how much of
+    // it is erased.
+    esp_partition_pos_t erasing;
+    size_t next_settings;
+    uint32_t erased;
+    bool led_output;
 } hook_t;
 
 // The position of the partition labelled label, or a zero size.
@@ -74,7 +84,7 @@ static void input(uint32_t pin, bool pull_up) {
 
 static bool read_sector(void *ctx, uint8_t *buf) {
     (void)ctx;
-    esp_partition_pos_t pos = partition("recovery");
+    esp_partition_pos_t pos = partition("boot_settings");
     return pos.size >= RECOVERY_SECTOR_LEN &&
            bootloader_flash_read(pos.offset, buf, RECOVERY_SECTOR_LEN, false) ==
                ESP_OK;
@@ -127,6 +137,22 @@ static void sleep_ms(void *ctx, uint32_t ms) {
     esp_rom_delay_us(ms * 1000u);
 }
 
+// The cycle count wraps after at least 17 s, which is longer than the time
+// between calls.
+static uint32_t now_ms(void *ctx) {
+    hook_t *h = ctx;
+    uint32_t now = esp_cpu_get_cycle_count();
+    if (!h->clock_started) {
+        h->clock_started = true;
+        h->ms_cycles = now;
+    }
+    uint32_t per_ms = h->ticks_per_us * 1000u;
+    uint32_t n = (now - h->ms_cycles) / per_ms;
+    h->ms_cycles += n * per_ms;
+    h->ms += n;
+    return h->ms;
+}
+
 static void feed_watchdog(void *ctx) {
     (void)ctx;
     wdt_hal_context_t rwdt = RWDT_HAL_CONTEXT_DEFAULT();
@@ -135,19 +161,38 @@ static void feed_watchdog(void *ctx) {
     wdt_hal_write_protect_enable(&rwdt);
 }
 
-static void erase_settings(void *ctx) {
-    ESP_LOGW(TAG, "Recovery button held. Erasing settings");
-    for (size_t i = 0; i < sizeof(SETTINGS) / sizeof(SETTINGS[0]); i++) {
-        esp_partition_pos_t pos = partition(SETTINGS[i]);
-        for (uint32_t done = 0; done < pos.size;) {
-            uint32_t n = pos.size - done < ERASE_BLOCK ? pos.size - done : ERASE_BLOCK;
-            if (bootloader_flash_erase_range(pos.offset + done, n) != ESP_OK) {
-                ESP_LOGE(TAG, "Settings partition erase failed: %s", SETTINGS[i]);
-                break;
-            }
-            done += n;
-            feed_watchdog(ctx);
+static bool erase_block(void *ctx) {
+    hook_t *h = ctx;
+    while (h->erased >= h->erasing.size) {
+        if (h->next_settings == sizeof(SETTINGS) / sizeof(SETTINGS[0])) {
+            return false;
         }
+        if (h->next_settings == 0) {
+            ESP_LOGW(TAG, "Recovery button held. Erasing settings");
+        }
+        h->erasing = partition(SETTINGS[h->next_settings++]);
+        h->erased = 0;
+    }
+    uint32_t left = h->erasing.size - h->erased;
+    uint32_t n = left < ERASE_BLOCK ? left : ERASE_BLOCK;
+    if (bootloader_flash_erase_range(h->erasing.offset + h->erased, n) == ESP_OK) {
+        h->erased += n;
+    } else {
+        ESP_LOGE(TAG, "Settings partition erase failed: %s",
+                 SETTINGS[h->next_settings - 1]);
+        h->erased = h->erasing.size;
+    }
+    return true;
+}
+
+static void status_led(void *ctx, bool on) {
+    hook_t *h = ctx;
+    gpio_ll_set_level(&GPIO, PIN_STATUS_LED, !on);
+    if (!h->led_output) {
+        esp_rom_gpio_pad_select_gpio(PIN_STATUS_LED);
+        esp_rom_gpio_connect_out_signal(PIN_STATUS_LED, SIG_GPIO_OUT_IDX, false, false);
+        gpio_ll_output_enable(&GPIO, PIN_STATUS_LED);
+        h->led_output = true;
     }
 }
 
@@ -183,8 +228,10 @@ void bootloader_after_init(void) {
         .start_samples = start_samples,
         .wait_sample = wait_sample,
         .sleep_ms = sleep_ms,
+        .now_ms = now_ms,
         .feed_watchdog = feed_watchdog,
-        .erase_settings = erase_settings,
+        .erase_block = erase_block,
+        .status_led = status_led,
         .record = record,
     };
 #if CONFIG_AIRFROG_QEMU

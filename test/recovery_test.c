@@ -37,6 +37,8 @@ typedef struct target {
     int64_t checked_to;
 } target_t;
 
+#define LED_CALLS 4096
+
 typedef struct fake {
     target_t t;
     int64_t now;
@@ -53,7 +55,17 @@ typedef struct fake {
     int64_t last_feed;
     int64_t longest_unfed;
     int feeds;
+    // The settings are this many blocks, each erased in block_us.
+    int blocks;
+    int64_t block_us;
     int erases;
+    int64_t erased_at;
+    // Every status LED call, and whether the LED was lit when the hook read
+    // the boot_settings sector.
+    int led_calls;
+    int64_t led_at[LED_CALLS];
+    bool led_on[LED_CALLS];
+    bool lit_at_read;
     int records;
     recovery_reason_t reason;
     int line_reads;
@@ -115,6 +127,7 @@ static bool target_low(recovery_line_t line, int64_t at) {
 
 static bool read_sector(void *ctx, uint8_t *buf) {
     (void)ctx;
+    f.lit_at_read = f.led_calls > 0 && f.led_on[f.led_calls - 1];
     memcpy(buf, f.sector, sizeof(f.sector));
     return f.sector_present;
 }
@@ -163,6 +176,11 @@ static void sleep_ms(void *ctx, uint32_t ms) {
     f.now += (int64_t)ms * 1000;
 }
 
+static uint32_t now_ms(void *ctx) {
+    (void)ctx;
+    return (uint32_t)(f.now / 1000);
+}
+
 static void feed_watchdog(void *ctx) {
     (void)ctx;
     f.feeds++;
@@ -172,9 +190,24 @@ static void feed_watchdog(void *ctx) {
     f.last_feed = f.now;
 }
 
-static void erase_settings(void *ctx) {
+static bool erase_block(void *ctx) {
     (void)ctx;
+    if (f.erases == f.blocks) {
+        return false;
+    }
+    f.now += f.block_us;
     f.erases++;
+    f.erased_at = f.now;
+    return true;
+}
+
+static void status_led(void *ctx, bool on) {
+    (void)ctx;
+    if (f.led_calls < LED_CALLS) {
+        f.led_at[f.led_calls] = f.now;
+        f.led_on[f.led_calls] = on;
+    }
+    f.led_calls++;
 }
 
 static void record(void *ctx, recovery_reason_t reason) {
@@ -191,8 +224,10 @@ static const recovery_io_t io = {
     .start_samples = start_samples,
     .wait_sample = wait_sample,
     .sleep_ms = sleep_ms,
+    .now_ms = now_ms,
     .feed_watchdog = feed_watchdog,
-    .erase_settings = erase_settings,
+    .erase_block = erase_block,
+    .status_led = status_led,
     .record = record,
 };
 
@@ -211,6 +246,9 @@ static void fake_init(void) {
     f.hold_at = -1;
     f.release_at = -1;
     f.reason = (recovery_reason_t)-1;
+    // The nvs, extensions and ext_values partitions' 64 KB blocks.
+    f.blocks = 12;
+    f.block_us = 1000;
     // The hook reads the lines at 50 ms, from a fixed point in its sampling.
     f.now = 50000;
 }
@@ -230,7 +268,45 @@ static void pattern(int pos, int64_t offset_us, int64_t phase_us) {
     f.t.checked_to = f.t.start_us;
 }
 
+static bool blink(int64_t us, uint32_t half_ms) {
+    return (us / 1000 / half_ms) % 2 == 1;
+}
+
+// The status LED is lit at the hook's start, before it reads the
+// boot_settings sector, and stays lit.
+static void check_lit(void) {
+    CHECK(f.led_calls == 1 && f.led_on[0] && f.lit_at_read);
+}
+
+// The status LED with the button pressed from start: lit, then the slow blink
+// from the first poll until held_us, then the fast blink until the last call,
+// which lights it. Successive calls are at most gap_us apart. Returns the last
+// call's time from start.
+static int64_t check_button_led(int64_t start, int64_t held_us, int64_t gap_us) {
+    int n = f.led_calls;
+    CHECK(n >= 3 && n <= LED_CALLS);
+    if (n < 3 || n > LED_CALLS) {
+        return -1;
+    }
+    CHECK(f.led_on[0] && f.led_at[0] == start && f.lit_at_read);
+    CHECK(!f.led_on[1] && f.led_at[1] == start);
+    bool pattern_ok = true;
+    bool gaps_ok = true;
+    for (int i = 1; i < n - 1; i++) {
+        int64_t at = f.led_at[i] - start;
+        bool want = at < held_us ? blink(at, RECOVERY_SLOW_BLINK_MS)
+                                 : blink(at - held_us, RECOVERY_FAST_BLINK_MS);
+        pattern_ok &= f.led_on[i] == want;
+        gaps_ok &= f.led_at[i + 1] - f.led_at[i] <= gap_us;
+    }
+    CHECK(pattern_ok);
+    CHECK(gaps_ok);
+    CHECK(f.led_on[n - 1]);
+    return f.led_at[n - 1] - start;
+}
+
 static void check_acknowledged(void) {
+    check_lit();
     CHECK(f.holds == 1);
     CHECK(f.t.acked);
     // J1-10 is pulled low within 100 µs of a B phase starting, from when
@@ -283,6 +359,7 @@ static void test_lines_high(void) {
     CHECK(f.line_reads == 2 && f.samples == 0 && f.holds == 0);
     CHECK(f.records == 1 && f.reason == RECOVERY_REASON_NONE);
     CHECK(f.erases == 0);
+    check_lit();
 }
 
 static void test_held_line(void) {
@@ -295,6 +372,7 @@ static void test_held_line(void) {
         CHECK(f.records == 1 && f.reason == RECOVERY_REASON_NONE);
         // It watches for 10 ms.
         CHECK(f.now - start == (RECOVERY_WATCH_SAMPLES - 1) * RECOVERY_SAMPLE_US);
+        check_lit();
     }
 }
 
@@ -472,6 +550,7 @@ static void test_disabled(void) {
     CHECK(recovery_hook(&io) == RECOVERY_BOOT_NORMAL);
     CHECK(f.line_reads == 0 && f.holds == 0);
     CHECK(f.reason == RECOVERY_REASON_NONE);
+    check_lit();
 
     // Without the setting, recovery is disabled.
     fake_init();
@@ -502,9 +581,10 @@ static void test_button(void) {
         f.button_until = f.now + held[i];
         f.last_feed = f.now;
         CHECK(recovery_hook(&io) == RECOVERY_BOOT_NORMAL);
-        CHECK(f.erases == 1);
+        CHECK(f.erases == f.blocks);
         CHECK(f.records == 1 && f.reason == RECOVERY_REASON_NONE);
-        CHECK(f.now - start == RECOVERY_HOLD_MS * 1000);
+        int64_t end = (RECOVERY_HOLD_MS + RECOVERY_ERASE_BLINK_MS) * 1000;
+        CHECK(f.now - start >= end && f.now - start < end + RECOVERY_BUTTON_POLL_MS * 1000);
         CHECK(f.longest_unfed <= RECOVERY_BUTTON_POLL_MS * 1000);
         CHECK(f.feeds > (int)(RECOVERY_HOLD_MS / RECOVERY_BUTTON_POLL_MS));
     }
@@ -515,6 +595,68 @@ static void test_button(void) {
     f.button_until = f.now + 2000000;
     CHECK(recovery_hook(&io) == RECOVERY_BOOT_NORMAL);
     CHECK(f.reason == RECOVERY_REASON_BUTTON);
+}
+
+// A press shorter than a poll: lit, off at the first poll, lit at the next.
+static void test_led_short_press(void) {
+    fake_init();
+    int64_t start = f.now;
+    f.button_until = f.now + 1000;
+    CHECK(recovery_hook(&io) == RECOVERY_BOOT_NORMAL);
+    CHECK(f.led_calls == 3);
+    CHECK(check_button_led(start, INT64_MAX, RECOVERY_BUTTON_POLL_MS * 1000) ==
+          RECOVERY_BUTTON_POLL_MS * 1000);
+    CHECK(f.reason == RECOVERY_REASON_BUTTON);
+}
+
+// Released at 9.9 s: the slow blink until the poll that reads the release,
+// then lit, without an erase.
+static void test_led_release(void) {
+    fake_init();
+    int64_t start = f.now;
+    f.button_until = f.now + 9900000;
+    CHECK(recovery_hook(&io) == RECOVERY_BOOT_NORMAL);
+    CHECK(check_button_led(start, INT64_MAX, RECOVERY_BUTTON_POLL_MS * 1000) == 9900000);
+    CHECK(f.erases == 0);
+    CHECK(f.reason == RECOVERY_REASON_BUTTON);
+}
+
+// Held to 10 s with an erase shorter than RECOVERY_ERASE_BLINK_MS, or with
+// none to erase: the fast blink lasts RECOVERY_ERASE_BLINK_MS.
+static void test_led_fast_erase(void) {
+    static const int blocks[] = {3, 0};
+    for (size_t i = 0; i < sizeof(blocks) / sizeof(blocks[0]); i++) {
+        fake_init();
+        int64_t start = f.now;
+        f.blocks = blocks[i];
+        f.block_us = 50000;
+        f.button_until = INT64_MAX;
+        CHECK(recovery_hook(&io) == RECOVERY_BOOT_NORMAL);
+        CHECK(f.erases == f.blocks);
+        int64_t hold = RECOVERY_HOLD_MS * 1000;
+        int64_t end = check_button_led(start, hold, f.block_us);
+        CHECK(end == hold + RECOVERY_ERASE_BLINK_MS * 1000);
+        CHECK(f.now - start == end);
+        CHECK(f.reason == RECOVERY_REASON_NONE);
+    }
+}
+
+// Held to 10 s with an erase longer than RECOVERY_ERASE_BLINK_MS: the fast
+// blink, updated between blocks, until the erase ends.
+static void test_led_slow_erase(void) {
+    fake_init();
+    int64_t start = f.now;
+    f.blocks = 40;
+    f.block_us = 120000;
+    f.button_until = INT64_MAX;
+    f.last_feed = f.now;
+    CHECK(recovery_hook(&io) == RECOVERY_BOOT_NORMAL);
+    CHECK(f.erases == 40);
+    int64_t hold = RECOVERY_HOLD_MS * 1000;
+    int64_t end = check_button_led(start, hold, f.block_us);
+    CHECK(end == f.erased_at - start);
+    CHECK(end == hold + 40 * f.block_us);
+    CHECK(f.longest_unfed <= f.block_us);
 }
 
 // The pattern takes priority over the button.
@@ -606,6 +748,10 @@ int main(void) {
     RUN(test_stops_after_match);
     RUN(test_disabled);
     RUN(test_button);
+    RUN(test_led_short_press);
+    RUN(test_led_release);
+    RUN(test_led_fast_erase);
+    RUN(test_led_slow_erase);
     RUN(test_pattern_and_button);
     RUN(test_button_values);
     RUN(test_press);

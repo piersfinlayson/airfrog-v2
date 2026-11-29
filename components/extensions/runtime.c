@@ -106,6 +106,7 @@ static const ext_api_t *const apis[] = {
     &ext_api_airfrog,
     &ext_api_target,
     &ext_api_net,
+    &ext_api_leds,
 };
 
 // An installed extension. Its module is to run when module is set.
@@ -717,7 +718,7 @@ bool ext_call(ext_module_t *m, ext_export_t e, uint32_t *argv,
     if (atomic_load(&timed_out)) {
         ESP_LOGW(TAG, "Extension %s stopped: %s ran over %d ms", m->name,
                  exports[e].name, CALL_LIMIT_MS);
-        slot_stop(s, AF_WASM_REASON_RAN_TOO_LONG);
+        slot_stop(s, AF_WASM_REASON_TIMED_OUT);
     } else if (!ok) {
         ESP_LOGE(TAG, "Extension %s crashed in %s: %s", m->name,
                  exports[e].name, wasm_runtime_get_exception(m->inst));
