@@ -100,6 +100,7 @@ To build your own Airfrog software and test it on an Airfrog, see [DEVELOPING](D
 | [airfrog](rust/airfrog) | The CLI |
 | [airfrog-cli](rust/airfrog-cli) | The library used by the CLI |
 | [airfrog-client](rust/airfrog-client) | The client library |
+| [airfrog-fake](rust/airfrog-fake) | A fake Airfrog for testing clients |
 | [picoboot-airfrog](rust/picoboot-airfrog) | A WiFi transport for picoboot |
 | [airfrog-ext](rust/airfrog-ext) | Used to package and publish extensions |
 | [airfrog-ext-api](rust/airfrog-ext-api) | Airfrog's Rust extension API |

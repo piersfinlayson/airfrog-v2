@@ -2,13 +2,15 @@
 name = "airfrog-fake"
 version = "0.1.0"
 description = "A fake Airfrog for tests of Airfrog WebSocket Protocol clients"
-publish = false
+keywords = ["airfrog", "websocket", "fake", "testing"]
+categories = ["development-tools::testing", "embedded"]
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
-airfrog-ext-api = { path = "../airfrog-ext-api" }
+airfrog-ext-api = { version = "0.1.0", path = "../airfrog-ext-api" }
 base64 = "0.22"
 ed25519-dalek = { version = "3", default-features = false }
 hmac = "0.13"
