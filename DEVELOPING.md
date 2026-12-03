@@ -1,10 +1,10 @@
 # Developing Airfrog
 
-How to build your own Airfrog software and test it on an Airfrog.
+How to build Airfrog firmware and software and test it on an Airfrog.
 
 Released Airfrog software is signed with airfrog.org's release key and
 downloaded from airfrog.org. Your builds must be signed with a developer key
-instead, and served from your own computer by airfrog-site's `ci/dev.py`.
+instead and served from your own computer by airfrog-site's `ci/dev.py`.
 
 ## Setup
 
@@ -38,13 +38,13 @@ This writes the private half to `../airfrog-site/build/dev/keys/private.pem`
 and the public half to `../airfrog-site/build/dev/keys/public.hex`. Keep the
 key. Firmware built with it installs updates over the home network only when
 they are signed with it. If the key is lost, install new developer firmware
-over serial or the recovery button access point.
+over serial or the Airfrog Access Point started with the recovery button.
 
 ## Set the server's address and key
 
-The local server runs at 127.0.0.1, because airfrog-ext publishes an extension
+The local server runs at 127.0.0.1 because airfrog-ext publishes an extension
 whose UI is at a local address only into a local repository. Open the
-Airfrog's pages and run the CLI on this computer too. The commands below use
+Airfrog home page and run the CLI on this computer too. The commands below use
 port 18560. Any free port works.
 
 Set these before every build:
@@ -110,14 +110,14 @@ USB serial adapter's port:
 
 This installs the latest firmware the server lists.
 
-Or hold the recovery button for 3 seconds to start the Airfrog's access point,
+Or hold the recovery button for 3 seconds to start the Airfrog Access Point,
 open `http://192.168.4.1/` and install this file from the System tab:
 
 ```
 ../airfrog-site/build/dev/serve/images/firmware/airfrog-mini/vVERSION/airfrog-mini.bin
 ```
 
-Then open the Airfrog's page on the home network, for example
+Then open the Airfrog home page on the home network, for example
 `http://NAME.local/`. It loads the Airfrog UI from your server.
 
 ## Update over the home network
@@ -129,21 +129,20 @@ latest firmware the server lists:
 "$AF" program
 ```
 
-The Airfrog's page displays a release on the System tab only when it is newer
+The Airfrog UI displays a release on the System tab only when it is newer
 than the running firmware. Raise `PROJECT_VER` in
 `apps/airfrog/CMakeLists.txt`, or install the file with Update firmware on the
 System tab.
 
 ## Go back to released firmware
 
-Released firmware doesn't install over the home network on an Airfrog running
-developer firmware. Install it over serial with the released `airfrog` CLI:
+Install released firmware over serial with the released `airfrog` CLI:
 
 ```bash
 airfrog commission --model mini --serial-adapter SERIAL_PORT --wifi-ssid NETWORK --hostname NAME
 ```
 
-Or start the access point with the recovery button and install
+Or start the Airfrog Access Point with the recovery button and install
 `airfrog-mini.bin` from images.airfrog.org with the developer CLI. It installs
 unsigned there:
 
@@ -165,7 +164,7 @@ An extension with a WASM module also requires wamrc, which
 [airfrog-extensions' DEVELOPING](https://github.com/piersfinlayson/airfrog-extensions/blob/main/DEVELOPING.md).
 
 `ci/dev.py serve` makes `../airfrog-site/build/dev/extensions/` with an empty
-list the first time it runs. Publish the package into it, then restart
+extensions manifest the first time it runs. Publish the package into it, then restart
 `ci/dev.py serve`. PACKAGE is the path of `NAME-VERSION.afx`:
 
 ```bash
@@ -244,8 +243,6 @@ builds One ROM's recovery and serial firmware into `build/onerom/` with the pico
 `airfrog-cli` fills for the One ROM board
 (`components/protocol/airfrog_recovery.h`).
 
-swdhost is a path dependency on a checkout at `../swdhost`.
-
 ESP-IDF's HTTP server is built with
 `esp-idf/patches/esp_http_server-close.patch`, which stops it closing a
 session twice. A second close can end a new connection that has taken the
@@ -272,7 +269,7 @@ noble-ed25519 and noble-hashes, at the versions pinned in `ci/`, into
 `build/noble/noble.js` with their licences, for the home page. `ci/build.sh`
 runs both. `ci/vendor-setup.sh` writes `apps/airfrog/main/vendor/setup.js` and
 `base.css` from airfrog-site. Run it after changing airfrog-site's `js/`.
-airfrog-site's `tests/js/run.sh` fails until it has run.
+`ci/test.sh` fails until it has run.
 
 airfrog-site's `schema.toml` defines the WebSocket protocol's constants and
 layouts, the home page's texts, and the project name ESP-IDF writes into the
@@ -286,12 +283,14 @@ files:
 - `rust/airfrog-cli/src/schema.rs`
 - `rust/airfrog-client/src/schema.rs`
 - `rust/picoboot-airfrog/src/text.rs`
+- `rust/airfrog-signing-server/src/models.rs`
 - `ci/awp.py`
 - `apps/airfrog/schema.cmake`
 - `apps/airfrog/main/page-texts.js`, which the build puts in `index.html`
 
 `ci/test.sh` fails when one of them, or a table in
-`docs/websocket-protocol.md`, differs from the schema.
+`docs/websocket-protocol.md` or `docs/recovery-protocol.md`, differs from the
+schema.
 
 ## Recovery setting storage
 
@@ -320,7 +319,7 @@ Each firmware has its own releases:
   `ci/build.sh` builds
 - `onerom-airfrog-recovery`, One ROM's recovery firmware, at the version in
   `onerom/recovery-version`
-- `onerom-airfrog-serial-recovery`, One ROM's serial recovery firmware, at
+- `onerom-airfrog-serial-recovery`, One ROM's serial firmware, at
   the version in `onerom/serial-recovery-version`
 - `pico-airfrog-serial-adapter`, the Pico's serial adapter firmware, at the
   version in `pico/serial-adapter-version`
@@ -352,7 +351,7 @@ Then, in airfrog-site:
 - `ci/promote-firmware.py` makes a release the latest of its firmware.
 - `ci/release-cli.py` adds a release of the `airfrog` CLI to the CLI manifest
   and signs it. `ci/promote-cli.py` makes it the latest.
-- `ci/release-ui.py` publishes Airfrog's full user interface and signs the UI
+- `ci/release-ui.py` publishes the Airfrog UI and signs the UI
   manifest.
 - `ci/release-airfrog.py` signs the Airfrog manifest, which is published at
   `https://meta.piers.rocks/airfrog/manifest.json`.
@@ -369,7 +368,8 @@ The Rust gates, which CI runs:
 ci/test.sh
 ```
 
-builds and runs the tests of `components/protocol/` and
+builds and runs the tests of `components/protocol/`, `components/bootrom/`,
+`components/target/`, `components/extensions/`, `components/leds/` and
 `components/recovery/` with the host's C compiler. The relay's tests run
 against a model of One ROM's I2C registers, and the factory app's request
 handling against the recovery firmware's own I2C device.
@@ -388,18 +388,18 @@ commissions it with its release files in QEMU for each model. It then runs:
   the factory app
 
 QEMU doesn't emulate One
-ROM's I2C device, so ORICP never responds.
+ROM's I2C device, so One ROM never responds over I2C.
 
 ```bash
 ci/test-home-page.sh
 ```
 
-tests Airfrog's home page in a headless Chrome against the firmware in QEMU,
+tests the Airfrog home page in a headless Chrome against the firmware in QEMU,
 with manifests signed by the test keys that `test/make_keys.py` generates.
 QEMU's firmware is built with those keys and the Airfrog manifest's address
 on port 18190. QEMU builds have test routes, `/qemu-ap` and `/qemu-button`,
 in place of the access point and the recovery button, and `/qemu-leds`,
-which reports what the status LED displays and the RGB colours sent.
+which returns the status LED's state and the RGB colours sent.
 
 ```bash
 ci/test-esp-rom.sh

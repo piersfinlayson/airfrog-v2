@@ -13,14 +13,16 @@
 # airfrog-site's schema.toml, or a table in docs/websocket-protocol.md,
 # differs from it.
 # It also runs ci/schema.py's names check, which fails when a file contains the
-# name of an unreleased model. Monocypher comes from ci/fetch-monocypher.sh.
+# name of an unreleased model. It fails when apps/airfrog/main/vendor/setup.js
+# or base.css differs from airfrog-site's ci/build-setup.sh's build.
+# Monocypher comes from ci/fetch-monocypher.sh.
 #
 # Usage: ci/test.sh
 #   CC       the host C compiler (default: cc)
 #   OUT      where the tests are built (default: build/test)
 #   SWDHOST  the swdhost repository (default: ../swdhost)
 #   SITE     airfrog-site (default: ../airfrog-site), whose pinned Python runs
-#            the checks
+#            the checks and whose ci/build-setup.sh builds the setup module
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -125,3 +127,10 @@ PYTHON="$("${SITE}/ci/install-python.sh")/python3"
 "${PYTHON}" "${SITE}/ci/urls.py" check "${ROOT}"
 "${PYTHON}" "${SITE}/ci/schema.py" check v2 "${ROOT}"
 "${PYTHON}" "${SITE}/ci/schema.py" check names "${ROOT}"
+"${SITE}/ci/build-setup.sh"
+for file in setup.js base.css; do
+    if ! cmp -s "${SITE}/build/setup/${file}" "${ROOT}/apps/airfrog/main/vendor/${file}"; then
+        echo "apps/airfrog/main/vendor/${file} is out of date. Run ci/vendor-setup.sh." >&2
+        exit 1
+    fi
+done

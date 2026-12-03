@@ -560,7 +560,7 @@ pub mod text {
     pub const BAD_COUNTER_OR_HMAC: &str =
         "Connection closed by Airfrog (security check failed). Reconnect.";
     pub const TOO_MANY_CONNECTIONS: &str =
-        "Too many connections. Close another page or program using Airfrog, then reconnect.";
+        "Too many connections. Close another page, then reconnect.";
     pub const LOGIN_TIMEOUT: &str = "Login timed out. Reconnect.";
     pub const NETWORK_SETTINGS_CHANGED: &str = "Network settings changed. Reconnect.";
     pub fn closed(code: Option<u16>) -> String {
@@ -570,7 +570,7 @@ pub mod text {
         let code = code.unwrap_or_default();
         format!("Connection closed by Airfrog (code {code}).")
     }
-    pub const INVALID_MESSAGE: &str = "Unrecognised message from Airfrog.";
+    pub const INVALID_MESSAGE: &str = "Invalid message from Airfrog.";
     pub fn busy(extension: &str) -> String {
         if extension.is_empty() {
             return "Target in use. Try again later.".to_string();
@@ -598,7 +598,7 @@ pub mod text {
     pub const INSTALL_IN_PROGRESS: &str = "Extension install already in progress.";
     pub const EXTENSION_INVALID: &str = "Invalid extension.";
     pub const EXTENSION_UNSUPPORTED: &str = "Extension not supported by this Airfrog.";
-    pub const NO_SPACE: &str = "Not enough space on Airfrog.";
+    pub const NO_SPACE: &str = "Airfrog settings storage full.";
     pub const IMAGE_INVALID: &str = "Invalid firmware file.";
     pub const NOT_PERMITTED: &str = "Not permitted over this connection.";
     pub const SIGNATURE_INVALID: &str = "Invalid signature.";
@@ -610,7 +610,7 @@ pub mod text {
         format!("Airfrog error {code}.")
     }
     pub fn transfer_too_large(len: usize, max: u32) -> String {
-        format!("Transfer of {len} bytes is larger than Airfrog's limit of {max}")
+        format!("Internal error (transfer {len} bytes, Airfrog limit {max}).")
     }
     pub fn pin_name(name: &str) -> String {
         format!("Pin name {name} too long. Maximum 8 characters.")

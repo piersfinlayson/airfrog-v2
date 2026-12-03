@@ -69,10 +69,7 @@ impl Metadata {
             serde_json::from_str(text).map_err(|error| format!("{FILE} isn't valid: {error}."))?;
         check_name(&fields.name)?;
         let version = semver::Version::parse(&fields.version).map_err(|_| {
-            format!(
-                "version {:?} isn't a semantic version, for example 1.0.0.",
-                fields.version
-            )
+            format!("The version field in {FILE} must be a semantic version, for example 1.0.0.")
         })?;
         for (field, value) in [
             ("display_name", &fields.display_name),
@@ -81,31 +78,35 @@ impl Metadata {
             ("license", &fields.license),
         ] {
             if value.trim().is_empty() {
-                return Err(format!("{field} is empty."));
+                return Err(empty(field));
             }
         }
         if fields.description.contains(['\n', '\r']) {
-            return Err("description isn't one line.".into());
+            return Err(format!(
+                "The description field in {FILE} must be a single line."
+            ));
         }
         https("source", &fields.source)?;
         check_contact(&fields.contact)?;
         for (index, firmware) in fields.firmware.iter().enumerate() {
             if !firmware_names().any(|name| name == firmware) {
                 return Err(format!(
-                    "firmware {firmware:?} isn't one of {}.",
-                    firmware_names().collect::<Vec<_>>().join(", ")
+                    "{FILE} lists unknown target firmware {firmware}. It must be {}.",
+                    either(&firmware_names().collect::<Vec<_>>())
                 ));
             }
             if fields.firmware[..index].contains(firmware) {
-                return Err(format!("firmware {firmware:?} is repeated."));
+                return Err(format!("{FILE} lists target firmware {firmware} twice."));
             }
         }
         if fields.build_output.as_deref() == Some("") {
-            return Err("build_output is empty.".into());
+            return Err(empty("build_output"));
         }
         let ui = fields.ui.as_deref().map(check_ui).transpose()?;
         if ui.is_none() && fields.build_output.is_none() {
-            return Err(format!("{FILE} has neither ui nor build_output."));
+            return Err(format!(
+                "{FILE} must have either a ui or build_output field."
+            ));
         }
         Ok(Self {
             bytes,
@@ -124,6 +125,19 @@ impl Metadata {
     }
 }
 
+/// `names` as a choice of one: "a or b", or "a, b or c".
+fn either(names: &[&str]) -> String {
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => names.concat(),
+    }
+}
+
+/// The failure for the empty field `field`.
+fn empty(field: &str) -> String {
+    format!("The {field} field in {FILE} is empty.")
+}
+
 /// The failure for extension metadata of `len` bytes, over the limit.
 pub fn too_long(len: u64) -> String {
     format!("{FILE} is {len} bytes. The limit is {EXT_METADATA_MAX}.")
@@ -140,7 +154,7 @@ pub fn check_name(name: &str) -> Result<(), String> {
         && !name.ends_with('-');
     if !valid {
         return Err(format!(
-            "name {name:?} isn't 1 to 32 lowercase letters, digits and hyphens without a hyphen at either end."
+            "Extension name must be 1 to {EXT_NAME_MAX} lowercase letters, digits and hyphens, not starting or ending with a hyphen."
         ));
     }
     Ok(())
@@ -159,7 +173,7 @@ fn https(field: &str, text: &str) -> Result<Url, String> {
             && !text.chars().any(|c| c.is_whitespace() || c.is_control())
             && url.host_str().is_some_and(|host| !host.is_empty())
     });
-    url.ok_or_else(|| format!("{field} {text:?} isn't an https:// address with a host."))
+    url.ok_or_else(|| format!("The {field} field in {FILE} must be an https:// address."))
 }
 
 /// Whether `url` is an `http://` address on this computer: 127.0.0.1 or
@@ -181,7 +195,7 @@ fn check_ui(text: &str) -> Result<Url, String> {
             })
             .ok_or_else(|| {
                 format!(
-                    "ui {text:?} isn't an https:// address, or an http://127.0.0.1 or http://localhost address."
+                    "The ui field in {FILE} must be an https:// address, http://127.0.0.1 or http://localhost."
                 )
             })
     })
@@ -197,8 +211,22 @@ fn check_contact(contact: &str) -> Result<(), String> {
         && Url::parse(contact).is_ok_and(|url| url.host_str().is_some_and(|h| !h.is_empty()));
     if contact.chars().any(|c| c.is_whitespace() || c.is_control()) || !(email || url) {
         return Err(format!(
-            "contact {contact:?} isn't an email address or a web address."
+            "The contact field in {FILE} must be an email address or URL."
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn either_joins_the_last_name_with_or() {
+        for (names, joined) in [
+            (&["a"][..], "a"),
+            (&["a", "b"][..], "a or b"),
+            (&["a", "b", "c"][..], "a, b or c"),
+        ] {
+            assert_eq!(super::either(names), joined);
+        }
+    }
 }

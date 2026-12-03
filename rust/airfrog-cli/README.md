@@ -1,3 +1,3 @@
 # airfrog-cli
 
-The [Airfrog](https://airfrog.org) CLI commands as a library, used by the [airfrog](https://crates.io/crates/airfrog) and [onerom-cli](https://crates.io/crates/onerom-cli) crates.
+Library used by [Airfrog](https://airfrog.org)'s CLI used by [airfrog](https://crates.io/crates/airfrog) and [onerom-cli](https://crates.io/crates/onerom-cli).

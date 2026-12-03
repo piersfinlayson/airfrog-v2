@@ -65,8 +65,7 @@ the module uses.
 airfrog-ext api
 ```
 
-Replaces the WASM API headers in the current directory's `include/` with
-this airfrog-ext's. In a Rust project, change the `airfrog-ext-api` version
+Updates the WASM API headers of the C project in the current directory. In a Rust project, change the `airfrog-ext-api` version
 in `Cargo.toml` instead.
 
 ## package
@@ -75,7 +74,7 @@ in `Cargo.toml` instead.
 airfrog-ext package [--wamrc PATH]
 ```
 
-Checks `extension-meta.json` in the current directory and writes the
+Checks `extension-meta.json` in the current directory and creates the
 extension package `NAME-VERSION.afx` there. For an extension with
 `build_output`, it checks the WASM module at that path and compiles it for
 each Airfrog model. The package is a zip file containing:
@@ -119,7 +118,7 @@ unsigned and tested before it is hosted.
 airfrog-ext publish PACKAGE [--repository DIR] [--url URL] [--wamrc PATH]
 ```
 
-Publishes an extension package in the Airfrog Extension Repository in `DIR`,
+Publishes an extension package to the Airfrog Extension Repository in `DIR`,
 the current directory by default:
 
 - writes `NAME/VERSION/extension-meta.json` and, for an extension with a
@@ -129,12 +128,13 @@ the current directory by default:
   `NAME/VERSION/wamr-0.0.0/model-0.bin` for an extension without a module
 - compiles every stored module, depublished or not, that doesn't have images
   for this airfrog-ext's WAMR version, writes those images and adds them to
-  the list. Stored modules aren't checked again.
-- adds the version to the signed list `manifest.json`, highest version first
+  the extensions manifest. Stored modules aren't checked again.
+- adds the version to the extensions manifest `manifest.json`, highest version
+  first
 - deletes `manifest.json.minisig`, which no longer matches
 
-The image's address in the list is under `URL`, which ends in `/`. By default
-it is the directory of `EXTENSIONS_MANIFEST` in airfrog-site's `urls.toml`,
+The image's address in the extensions manifest is under `URL`, which ends in
+`/`. By default it is the directory of `EXTENSIONS_MANIFEST` in airfrog-site's `urls.toml`,
 from `--site DIR`, `SITE` or airfrog-site beside airfrog-v2.
 
 The package's images aren't used. Its `extension-meta.json` is read up to
@@ -149,13 +149,13 @@ and fails, changing nothing, when:
 - the extension is depublished
 - `ui` is an `http://127.0.0.1` or `http://localhost` address and `URL`
   isn't
-- another extension in the list has its UI on the same host name with a
-  different author or contact
+- another extension in the extensions manifest has its UI on the same
+  host name with a different author or contact
 
-Sign the list and the images with airfrog-site's
-`ci/release-extensions.py`. It fails for a list containing a UI that isn't
+Sign the extensions manifest and the images with airfrog-site's
+`ci/release-extensions.py`. It fails for an extensions manifest containing a UI that isn't
 `https://`. Until then the images are unsigned, so Airfrog installs them only
-over serial or the access point started with the recovery button.
+over serial or the Airfrog Access Point started with the recovery button.
 
 ## depublish
 
@@ -164,8 +164,9 @@ airfrog-ext depublish NAME [--repository DIR]
 ```
 
 Marks the extension depublished in `manifest.json` and deletes
-`manifest.json.minisig`. Fails when the extension isn't in the list or is
-already depublished. Sign the list as after `publish`.
+`manifest.json.minisig`. Fails when the extension isn't in the extensions
+manifest or is already depublished. Sign the extensions manifest as after
+`publish`.
 
 ## Tests
 

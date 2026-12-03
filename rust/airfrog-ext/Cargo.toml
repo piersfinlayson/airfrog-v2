@@ -1,7 +1,7 @@
 [package]
 name = "airfrog-ext"
 version = "0.1.0"
-description = "Packages and publishes Airfrog extensions"
+description = "Creates, packages and publishes Airfrog extensions"
 keywords = ["airfrog", "extension"]
 edition.workspace = true
 authors.workspace = true

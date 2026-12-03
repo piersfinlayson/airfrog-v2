@@ -27,6 +27,13 @@ bool qemu_eth_joined(void) {
 
 esp_err_t qemu_eth_start(void) {
     eth_mac_config_t mac_cfg = ETH_MAC_DEFAULT_CONFIG();
+    // ESP-IDF's interrupt handler wakes the receive task, then clears the
+    // status it read. On the other core the task can empty the buffers in
+    // between, and a frame received then is cleared without a wake-up. With
+    // the buffers full, later frames are dropped without an interrupt, and
+    // receiving stops for good. The task runs on this core, as the handler
+    // does, so it runs only once the handler has cleared the status.
+    mac_cfg.flags |= ETH_MAC_FLAG_PIN_TO_CORE;
     eth_phy_config_t phy_cfg = ETH_PHY_DEFAULT_CONFIG();
     phy_cfg.autonego_timeout_ms = 100;
     esp_eth_mac_t *mac = esp_eth_mac_new_openeth(&mac_cfg);

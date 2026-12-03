@@ -81,7 +81,8 @@ impl Wamrc {
                 model.number, model.target
             )
         })?;
-        let dir = tempfile::tempdir().map_err(|e| format!("Can't make a directory: {e}."))?;
+        let dir =
+            tempfile::tempdir().map_err(|e| format!("Can't create a temporary directory: {e}."))?;
         let input = dir.path().join("extension.wasm");
         let output = dir.path().join("extension.aot");
         fs::write(&input, wasm).map_err(|e| format!("Can't write {}: {e}.", input.display()))?;
@@ -109,7 +110,7 @@ impl Wamrc {
     fn check(&self) -> Result<(), String> {
         let wrong = |what: &str| {
             format!(
-                "{} {what}. airfrog-ext requires wamrc {WAMR} with {TERMINATION_CHECKS}, built by airfrog-v2's ci/build-wamrc.sh. Use --wamrc or AIRFROG_WAMRC to select it.",
+                "wamrc {WAMR} with {TERMINATION_CHECKS} is required ({} {what}). Use --wamrc or AIRFROG_WAMRC to select it.",
                 self.path.display()
             )
         };
@@ -129,8 +130,8 @@ impl Wamrc {
     fn run(&self, command: &mut Command) -> Result<Output, String> {
         command.output().map_err(|e| {
             format!(
-                "Can't run wamrc {}: {e}. Build it with airfrog-v2's ci/build-wamrc.sh and use --wamrc or AIRFROG_WAMRC to select it.",
-                self.path.display()
+                "Can't run wamrc ({}). Use --wamrc or AIRFROG_WAMRC to select it.",
+                crate::detail(&e)
             )
         })
     }

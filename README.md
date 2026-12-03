@@ -20,20 +20,20 @@ The rest of this README is for people who want to build or modify Airfrog, or wr
 
 ## Technical Overview
 
-Airfrog is an ESP32-based device, with firmware written in C using ESP-IDF.
+Airfrog is an ESP32-based device with firmware written in C using ESP-IDF.
 
-Supporting tooling, such as the CLI, is written in Rust.
+The CLI and other tooling are written in Rust.
 
-Airfrog provides an open API to build extensions, which add small discrete chunks of function to Airfrog.  These consist of one or both of:
+Extensions add functions to Airfrog through an open API. An extension has one or both of:
 
-- a web UI element hosted online and accessible from Airfrog's management UI
-- a WASM module running on board Airfrog.
+- a web UI hosted online and opened from its tab in the Airfrog UI
+- a WASM module running on Airfrog
 
 WASM modules are written in C or Rust.
 
-Extensions can be published to and installed from the online Airfrog extensions repository, or loaded directly into Airfrog from a file.
+Extensions can be published to and installed from the Airfrog Extension Repository, or installed from a file.
 
-Airfrog PCBs are custom designs in the [airfrog-pcb](https://github.com/piersfinlayson/airfrog-pcb) repo:
+The Airfrog models are:
 
 - Airfrog Mini - using an ESP32 C3 Mini
 - Airfrog Pro - using an ESP32 S3 Mini
@@ -72,23 +72,19 @@ cargo build --release -p airfrog
 - [Airfrog WebSocket Protocol](docs/websocket-protocol.md) - used by clients to communicate with Airfrog
 - [Airfrog Recovery Protocol](docs/recovery-protocol.md) - used by One ROM to recover an Airfrog
 
-## Developing
-
-To build your own Airfrog software and test it on an Airfrog, see [DEVELOPING](DEVELOPING.md).
-
 ## Extensions
 
-[Extensions](https://github.com/piersfinlayson/airfrog-extensions) add functions to Airfrog. To write one, see [DEVELOPING](https://github.com/piersfinlayson/airfrog-extensions/blob/main/DEVELOPING.md).
+To write an [extension](https://github.com/piersfinlayson/airfrog-extensions), see [DEVELOPING](https://github.com/piersfinlayson/airfrog-extensions/blob/main/DEVELOPING.md) (the airfrog-extensions repo).
 
 ## Repository layout
 
 | Directory | Contents |
 |---|---|
-| `apps/` | The Airfrog firmware and factory applications |
+| `apps/` | The Airfrog firmware and the factory app |
 | `components/` | Components used by the apps |
 | `docs/` | Protocol specifications |
 | `rust/` | Rust crates, including the CLI and client library |
-| `onerom/` | One ROM's Airfrog recovery firmware |
+| `onerom/` | One ROM's recovery and serial firmware |
 | `pico/` | Serial adapter firmware for the Pico/Pico 2 |
 | `ci/` | Build and test scripts |
 | `test/` | Firmware tests |
@@ -102,8 +98,9 @@ To build your own Airfrog software and test it on an Airfrog, see [DEVELOPING](D
 | [airfrog-client](rust/airfrog-client) | The client library |
 | [airfrog-fake](rust/airfrog-fake) | A fake Airfrog for testing clients |
 | [picoboot-airfrog](rust/picoboot-airfrog) | A WiFi transport for picoboot |
-| [airfrog-ext](rust/airfrog-ext) | Used to package and publish extensions |
+| [airfrog-ext](rust/airfrog-ext) | The tool to create, package and publish extensions |
 | [airfrog-ext-api](rust/airfrog-ext-api) | Airfrog's Rust extension API |
+| [airfrog-signing-server](rust/airfrog-signing-server) | The release signing server |
 
 ## Licence
 

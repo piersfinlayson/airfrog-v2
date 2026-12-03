@@ -1,3 +1,3 @@
 # airfrog-fake
 
-A fake Airfrog for tests of Airfrog WebSocket Protocol clients.
+A fake Airfrog used for testing Airfrog WebSocket Protocol clients.

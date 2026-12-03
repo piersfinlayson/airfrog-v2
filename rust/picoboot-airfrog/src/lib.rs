@@ -2,9 +2,8 @@
 //
 // MIT License
 
-//! The [picoboot] [`Transport`] for a target reached through
-//! [Airfrog](https://github.com/piersfinlayson/airfrog-v2), using one of
-//! Airfrog's PICOBOOT services.
+//! A [picoboot] [`Transport`] over [Airfrog](https://airfrog.org) for the RP2040
+//! and RP2350.
 //!
 //! ```rust,no_run
 //! # use airfrog_client::Airfrog;
@@ -15,18 +14,13 @@
 //! let transport = AirfrogTarget::new(&airfrog)?;
 //! let mut picoboot = match transport.target() {
 //!     Some(_) => Picoboot::new(transport)?,
-//!     // Firmware's PICOBOOT answers as the target its own client uses.
+//!     // A firmware's PICOBOOT service, for example One ROM's USB plugin.
 //!     None => Picoboot::with_target(transport, Target::Custom { vid: 0x1209, pid: 0xf542 }),
 //! };
 //! let data = picoboot.flash_read(picoboot::FLASH_START, 256).await?;
 //! # Ok(())
 //! # }
 //! ```
-//!
-//! An [`AirfrogTarget`] uses the PICOBOOT service the last TARGET listed when
-//! it was made, for its whole life.  A command to that service once TARGET no
-//! longer lists it fails without being sent.  After a reboot, make a new
-//! `AirfrogTarget`.
 
 mod text;
 
@@ -119,6 +113,9 @@ fn operations(service: Service) -> (Operation, Operation) {
 }
 
 /// The target reached through Airfrog's PICOBOOT service.
+///
+/// It uses the PICOBOOT service the last TARGET listed when it was made. After
+/// the target reboots, make a new `AirfrogTarget`.
 ///
 /// Copies share one open count.  Each open claims the target on the Airfrog
 /// connection and each close releases it, so the connection's claim lasts

@@ -2,17 +2,12 @@
 //
 // MIT License
 
-//! Airfrog's commands, as the `airfrog` binary and `onerom airfrog` run them.
+//! The library used by the [Airfrog](https://airfrog.org) CLI in
+//! [airfrog](https://crates.io/crates/airfrog) and
+//! [onerom-cli](https://crates.io/crates/onerom-cli).
 //!
-//! [`args::Command`] is the command tree, which a CLI parses with clap, and
-//! [`run()`] runs a parsed command.  A [`Context`] provides the global
-//! options, the [`Console`] the command displays to and reads from, and the
-//! Airfrog manifest's address and the release keys.
-//!
-//! The `recovery` feature adds [`recovery`]: the commands that recover an
-//! Airfrog through a One ROM connected by USB, and the [`recovery::OneRom`]
-//! interface a CLI implements to provide One ROM's part.
-
+//! [`run()`] runs an [`args::Command`] parsed with clap. The `recovery` feature
+//! adds [`recovery`], the commands that recover Airfrog through One ROM.
 pub mod args;
 mod commission;
 mod console;

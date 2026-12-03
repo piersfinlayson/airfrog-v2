@@ -38,8 +38,8 @@
 # SITE is airfrog-site (default: beside this repository), whose schema.toml
 # defines the models and each one's ESP-IDF target.
 #
-# QEMU is installed through ESP-IDF's tool installer, at the version ESP-IDF
-# pins. Builds go to OUT/<model>/ (default: build/qemu). QEMU's serial port
+# QEMU is Espressif's release in ci/qemu-version, which ci/install-qemu.sh
+# installs. Builds go to OUT/<model>/ (default: build/qemu). QEMU's serial port
 # is TCP port SERIAL_PORT. Each run's serial output also goes to its own log
 # in OUT/<model>/: uart.log with --serve, else uart-ws.log, uart-restarted.log,
 # uart-ota.log and uart-recovery-<case>.log. When a test fails, the last 200
@@ -69,12 +69,12 @@ export IDF_PYTHON_CHECK_CONSTRAINTS=no
 python_bin="$("${SCRIPT_DIR}/install-python.sh" "${INSTALL_DIR}")"
 export PATH="${python_bin}:${PATH}"
 idf_dir="$("${SCRIPT_DIR}/install-esp-idf.sh" "${INSTALL_DIR}")"
-"${python_bin}/python3" "${idf_dir}/tools/idf_tools.py" install \
-    qemu-riscv32 qemu-xtensa >&2
+qemu_bin="$("${SCRIPT_DIR}/install-qemu.sh" "${INSTALL_DIR}")"
 # export.sh reads unset variables.
 set +u
 . "${idf_dir}/export.sh" >/dev/null
 set -u
+export PATH="${qemu_bin}:${PATH}"
 "${SCRIPT_DIR}/fetch-wamr.sh" >/dev/null
 "${SCRIPT_DIR}/fetch-monocypher.sh" >/dev/null
 "${SCRIPT_DIR}/vendor-noble.sh"
@@ -180,6 +180,21 @@ for i in range(2, len(sys.argv), 2):
         echo "Last 200 lines of $1:" >&2
         tail -n 200 "$1" >&2
     }
+    # Stops QEMU. A QEMU whose CPU thread hangs holding its lock doesn't act
+    # on SIGTERM, so it is killed after 10 s and the run fails.
+    stop_qemu() {
+        kill "${qemu_pid}" 2>/dev/null || true
+        for _ in $(seq 1 50); do
+            kill -0 "${qemu_pid}" 2>/dev/null || break
+            sleep 0.2
+        done
+        if kill -0 "${qemu_pid}" 2>/dev/null; then
+            echo "QEMU didn't stop on SIGTERM within 10 s, so it was killed" >&2
+            kill -9 "${qemu_pid}" 2>/dev/null || true
+            status=1
+        fi
+        wait "${qemu_pid}" 2>/dev/null || true
+    }
     flash
     if [ "${serve}" = 1 ]; then
         log="${build}/uart.log"
@@ -196,8 +211,7 @@ for i in range(2, len(sys.argv), 2):
         "${SERIAL_PORT}"; then
         failed "${log}"
     fi
-    kill "${qemu_pid}" 2>/dev/null || true
-    wait "${qemu_pid}" 2>/dev/null || true
+    stop_qemu
 
     log="${build}/uart-restarted.log"
     serial off "${log}"
@@ -208,8 +222,7 @@ for i in range(2, len(sys.argv), 2):
         "${SERIAL_PORT}" --restarted; then
         failed "${log}"
     fi
-    kill "${qemu_pid}" 2>/dev/null || true
-    wait "${qemu_pid}" 2>/dev/null || true
+    stop_qemu
 
     flash
     log="${build}/uart-ota.log"
@@ -221,8 +234,7 @@ for i in range(2, len(sys.argv), 2):
         "${build}/release/airfrog-${model}.bin"; then
         failed "${log}"
     fi
-    kill "${qemu_pid}" 2>/dev/null || true
-    wait "${qemu_pid}" 2>/dev/null || true
+    stop_qemu
 
     app="${build}/release/airfrog-${model}.bin"
     for recovery_case in v2 button v1 fallback selected idle pattern damaged; do
@@ -258,8 +270,7 @@ for i in range(2, len(sys.argv), 2):
             "${SERIAL_PORT}" "${recovery_case}"; then
             failed "${log}"
         fi
-        kill "${qemu_pid}" 2>/dev/null || true
-        wait "${qemu_pid}" 2>/dev/null || true
+        stop_qemu
     done
 done
 exit "${status}"

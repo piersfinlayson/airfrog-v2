@@ -766,10 +766,13 @@ def close_race_tests(rounds=20):
     One session stays open throughout, as ESP-IDF skips a second close of a
     connection opened after every other one had closed. Without
     esp-idf/patches/esp_http_server-close.patch, ESP-IDF closes a session
-    twice when several end at once."""
+    twice when several end at once. Airfrog closes the session that stays
+    open only when it stops receiving, and the rounds then stop: their
+    timeouts aren't failures, so they would otherwise run for hours."""
     keeper = opened(Client())
     keeper.sock.settimeout(1)
     stop = threading.Event()
+    keeper_closed = []
 
     def keep():
         while not stop.is_set():
@@ -777,6 +780,9 @@ def close_race_tests(rounds=20):
                 keeper.recv()
             except socket.timeout:
                 pass
+            except Closed as e:
+                keeper_closed.append(e.code)
+                return
 
     def attempt(f):
         """None, or how f failed. A timeout isn't a failure: QEMU's network
@@ -790,8 +796,16 @@ def close_race_tests(rounds=20):
             return repr(e)
         return None
 
-    def newcomer(go, out):
+    # QEMU's network card has 4 receive buffers and loses a frame that
+    # arrives while they are full. TCP sends it again a second or more later.
+    # So the sessions of a round of 6 end, and its connections open, spacing
+    # apart, not all at once. They still overlap: without the patch the
+    # 6-session case fails.
+    spacing = 0.005
+
+    def newcomer(go, out, delay):
         go.wait()
+        time.sleep(delay)
 
         def run():
             c = Client(timeout=30)
@@ -854,15 +868,19 @@ def close_race_tests(rounds=20):
         errors."""
         failed, errors = 0, []
         for _ in range(rounds):
+            if keeper_closed:
+                break
             go = threading.Event()
             out = []
-            threads = [threading.Thread(target=newcomer, args=(go, out)) for _ in range(n)]
+            threads = [threading.Thread(target=newcomer, args=(go, out, i * spacing)) for i in range(n)]
             for t in threads:
                 t.start()
 
             def victims():
                 try:
-                    for v in [opened(Client(timeout=30)) for _ in range(n)]:
+                    for i, v in enumerate([opened(Client(timeout=30)) for _ in range(n)]):
+                        if i:
+                            time.sleep(spacing)
                         end(v)
                 finally:
                     go.set()
@@ -872,6 +890,12 @@ def close_race_tests(rounds=20):
             found = [e for e in out if e]
             errors += found
             failed += bool(found)
+            if n > 1:
+                # A closing session can keep its place until ping(), each
+                # second, finishes closing it. Without the wait the places of
+                # earlier rounds' sessions can add up to 16, and a connection
+                # is closed with 4004.
+                time.sleep(2.5)
         return failed, errors
 
     threading.Thread(target=keep, daemon=True).start()
@@ -879,9 +903,14 @@ def close_race_tests(rounds=20):
         failed, errors = race(end, 1)
         check(failed == 0, f"a session that {what} as a connection opens: "
               f"{failed} of {rounds} rounds failed" + (f", first {errors[0]}" if errors else ""))
-    failed, errors = race(header_only, 6)
-    check(failed == 0, "6 sessions that send a close frame's header and end their sockets as 6 "
-          f"connections open: {failed} of {rounds} rounds failed" + (f", first {errors[0]}" if errors else ""))
+        if keeper_closed:
+            break
+    else:
+        failed, errors = race(header_only, 6)
+        check(failed == 0, "6 sessions that send a close frame's header and end their sockets as 6 "
+              f"connections open: {failed} of {rounds} rounds failed" + (f", first {errors[0]}" if errors else ""))
+    check(not keeper_closed, "the session open throughout the races stays open"
+          + (f", closed with {keeper_closed[0]}" if keeper_closed else ""))
     stop.set()
     keeper.sock.close()
 
@@ -1552,8 +1581,11 @@ def net_tests(c, image, serial):
     check(serial.has(b"ext_net: Network task stopped", max(0.3, closed + 2 - time.time()), mark),
           "the network task stops within 2 s of the module closing its last socket")
 
-    # A timer whose callback runs 80 ms of every 50 doesn't stop the network.
-    t, p = ext_cmd(c, b"B" + struct.pack("<I", 80))
+    # A timer whose callback runs 60 ms of every 50 doesn't stop the network.
+    # The callback spins to a time, and the limit also counts the work around
+    # the spin, in which QEMU paused by a busy host counts as run time. So
+    # the spin is 40 ms under the limit.
+    t, p = ext_cmd(c, b"B" + struct.pack("<I", 60))
     busy, = struct.unpack("<i", p[4:8])
     start = time.time()
     h, status = net_opened(c, b"t", port["echo"])
@@ -1672,7 +1704,7 @@ def net_tests(c, image, serial):
           all(e and e[:2] == (SOCKET_OPEN, ERR_NOT_FOUND) for e in events) and
           serial.has(b"lookup timed out", 1, mark) and r == 0,
           f"{name} opens whose lookup doesn't complete end with NOT_FOUND at the lookup's deadline "
-          f"({waited:.1f} s) and free their slots: {events}, then {r}")
+          f"({waited:.1f} s) and free their slots: opens {[r for r, _ in hang]}, {events}, then {r}")
     if r == 0:
         net_close(c, h)
 
@@ -1712,7 +1744,7 @@ def net_tests(c, image, serial):
     opens = [net_open_status(c, h) for h in tcp]
     serial.mark()
     lost = serial.log[start:].count(b"k note lost")
-    ext_cmd(c, b"kz" + struct.pack("<I", 80))
+    ext_cmd(c, b"kz" + struct.pack("<I", 50))
     mark = serial.mark()
     for h in tcp:
         net_send(c, h, struct.pack("<I", 1000000))

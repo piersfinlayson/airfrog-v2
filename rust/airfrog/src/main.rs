@@ -22,17 +22,16 @@ use airfrog_cli::{Context, ManifestSource, Terminal};
 )]
 #[command(next_help_heading = "Global options")]
 struct Cli {
-    /// The Airfrog hostname, with or without .local, or its IP address. Without
-    /// it, the only Airfrog on the local network is used.
+    /// Airfrog hostname or IP address. If not provided the command attempts to
+    /// detect an Airfrog on the local network.
     #[arg(global = true, long, short = 'A', visible_alias = "af", value_name = "HOST", value_parser = parse_host)]
     airfrog: Option<String>,
 
-    /// The Airfrog password. Without it the password is prompted for if Airfrog
-    /// has one.
+    /// The Airfrog password. If required and not provided it is prompted for.
     #[arg(global = true, long, value_name = "PASSWORD", value_parser = clap::builder::NonEmptyStringValueParser::new())]
     airfrog_password: Option<String>,
 
-    /// Answers yes to every prompt.
+    /// Automatically answers yes to every prompt.
     #[arg(global = true, long, short)]
     yes: bool,
 

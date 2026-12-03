@@ -2,9 +2,8 @@
 //
 // MIT License
 
-//! A client for the Airfrog WebSocket Protocol (AWP), which reaches the
-//! target an [Airfrog](https://github.com/piersfinlayson/airfrog-v2) is fitted
-//! to through Airfrog's services.
+//! A client for the [Airfrog](https://airfrog.org) WebSocket Protocol, specified
+//! in [websocket-protocol.md](https://github.com/piersfinlayson/airfrog-v2/blob/main/docs/websocket-protocol.md).
 //!
 //! ```rust,no_run
 //! # use airfrog_client::{Airfrog, AirfrogError, Service};
@@ -21,11 +20,6 @@
 //! # Ok(())
 //! # }
 //! ```
-//!
-//! An [`Airfrog`] is one connection, and its clones share it.  The socket I/O
-//! blocks the calling thread.  While no request is in progress a thread reads
-//! the connection every second, so Airfrog's pings are answered and TARGET is
-//! recorded.
 
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};

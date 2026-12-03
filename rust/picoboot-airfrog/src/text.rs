@@ -5,11 +5,11 @@
 #![allow(dead_code)]
 
 pub fn service_count(count: usize) -> String {
-    format!("Airfrog offers {count} PICOBOOT services, expected 1")
+    format!("Target can't be programmed through Airfrog (PICOBOOT services: {count}).")
 }
-pub const INVALID_REPLY: &str = "Invalid PICOBOOT reply from Airfrog.";
+pub const INVALID_REPLY: &str = "Invalid reply from Airfrog (PICOBOOT).";
 pub const TARGET_RESTARTED: &str = "Target restarted. Try again.";
-pub const NOT_OPEN: &str = "PICOBOOT service not open";
+pub const NOT_OPEN: &str = "Internal error (PICOBOOT connection not open).";
 pub fn out_data_length(out: usize, transfer: usize) -> String {
-    format!("OUT data is {out} bytes and dTransferLength is {transfer}")
+    format!("Internal error (OUT data {out} bytes, dTransferLength {transfer}).")
 }

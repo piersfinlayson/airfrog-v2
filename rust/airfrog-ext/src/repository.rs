@@ -93,7 +93,7 @@ impl Repository {
         let text = fs::read_to_string(&path)
             .map_err(|error| format!("Can't read {}: {error}.", path.display()))?;
         let list: List = serde_json::from_str(&text)
-            .map_err(|error| format!("{} isn't a signed list: {error}.", path.display()))?;
+            .map_err(|e| format!("Invalid extensions manifest ({}).", crate::detail(&e)))?;
         if list.kind != "extensions" {
             return Err(format!(
                 "{} is type {:?}, not \"extensions\".",
@@ -247,7 +247,7 @@ impl Repository {
             .list
             .extensions
             .get_mut(name)
-            .ok_or_else(|| format!("{name} isn't in the signed list."))?;
+            .ok_or_else(|| format!("{name} isn't in the extensions manifest."))?;
         if extension.depublished {
             return Err(format!("{name} is already depublished."));
         }
@@ -317,7 +317,7 @@ impl Repository {
 fn entry(image: &Image, url: &Url, path: &str) -> Result<ImageEntry, String> {
     let url = url
         .join(path)
-        .map_err(|error| format!("Can't make an address from {url} and {path}: {error}."))?;
+        .map_err(|error| format!("Can't create an address from {url} and {path}: {error}."))?;
     Ok(ImageEntry {
         model: image.model,
         wamr: image.wamr.to_string(),

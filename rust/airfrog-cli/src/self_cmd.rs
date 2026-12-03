@@ -29,13 +29,9 @@ pub struct SelfArgs {
 #[derive(Debug, Subcommand)]
 pub enum SelfCommand {
     /// Check whether a newer Airfrog CLI has been released
-    ///
-    /// Compares this build with the latest release for this architecture.
     Check(SelfCheckArgs),
 
     /// Download an Airfrog CLI release
-    ///
-    /// The file is saved, not installed. The install step is displayed.
     Download(SelfDownloadArgs),
 }
 
@@ -44,19 +40,16 @@ pub struct SelfCheckArgs {}
 
 #[derive(Debug, Args)]
 pub struct SelfDownloadArgs {
-    /// CLI version to download, for example 0.3.0. The latest release by
-    /// default.
+    /// CLI version to download, for example 0.3.0.
     #[arg(long, value_name = "VERSION", value_parser = parse_version)]
     pub version: Option<String>,
 
-    /// Architecture to download for, as a Rust target, or all. This machine's
-    /// by default. The macOS one is universal-apple-darwin. all conflicts with
-    /// --output.
+    /// Architecture to download for, as a Rust target, or all. If not provided
+    /// this machine's architecture is used. all conflicts with --output.
     #[arg(long, value_name = "ARCH")]
     pub arch: Option<String>,
 
-    /// Output file. The published file name in this directory by default.
-    /// Conflicts with --path.
+    /// Output file. Conflicts with --path.
     #[arg(
         long,
         short,

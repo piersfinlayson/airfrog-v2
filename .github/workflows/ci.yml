@@ -24,9 +24,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: airfrog-v2
+      - name: Choose airfrog-site's branch
+        id: site
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if git ls-remote --exit-code --heads https://github.com/piersfinlayson/airfrog-site "refs/heads/${BRANCH}" > /dev/null; then
+            echo "ref=${BRANCH}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "ref=main" >> "${GITHUB_OUTPUT}"
+          fi
       - uses: actions/checkout@v7
         with:
           repository: piersfinlayson/airfrog-site
+          ref: ${{ steps.site.outputs.ref }}
           path: airfrog-site
 
       - name: Install Rust
@@ -48,9 +59,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: airfrog-v2
+      - name: Choose airfrog-site's branch
+        id: site
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if git ls-remote --exit-code --heads https://github.com/piersfinlayson/airfrog-site "refs/heads/${BRANCH}" > /dev/null; then
+            echo "ref=${BRANCH}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "ref=main" >> "${GITHUB_OUTPUT}"
+          fi
       - uses: actions/checkout@v7
         with:
           repository: piersfinlayson/airfrog-site
+          ref: ${{ steps.site.outputs.ref }}
           path: airfrog-site
       - uses: actions/checkout@v7
         with:
@@ -78,9 +100,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: airfrog-v2
+      - name: Choose airfrog-site's branch
+        id: site
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if git ls-remote --exit-code --heads https://github.com/piersfinlayson/airfrog-site "refs/heads/${BRANCH}" > /dev/null; then
+            echo "ref=${BRANCH}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "ref=main" >> "${GITHUB_OUTPUT}"
+          fi
       - uses: actions/checkout@v7
         with:
           repository: piersfinlayson/airfrog-site
+          ref: ${{ steps.site.outputs.ref }}
           path: airfrog-site
       - uses: actions/checkout@v7
         with:
@@ -118,9 +151,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: airfrog-v2
+      - name: Choose airfrog-site's branch
+        id: site
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if git ls-remote --exit-code --heads https://github.com/piersfinlayson/airfrog-site "refs/heads/${BRANCH}" > /dev/null; then
+            echo "ref=${BRANCH}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "ref=main" >> "${GITHUB_OUTPUT}"
+          fi
       - uses: actions/checkout@v7
         with:
           repository: piersfinlayson/airfrog-site
+          ref: ${{ steps.site.outputs.ref }}
           path: airfrog-site
       - uses: actions/checkout@v7
         with:
@@ -132,7 +176,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/espressif
-          key: esp-idf-qemu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('airfrog-v2/ci/esp-idf-version', 'airfrog-v2/ci/python-version', 'airfrog-v2/ci/esp-idf-python.lock', 'airfrog-v2/ci/install-esp-idf.sh', 'airfrog-v2/ci/install-python.sh') }}
+          key: esp-idf-qemu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('airfrog-v2/ci/esp-idf-version', 'airfrog-v2/ci/python-version', 'airfrog-v2/ci/esp-idf-python.lock', 'airfrog-v2/ci/install-esp-idf.sh', 'airfrog-v2/ci/install-python.sh', 'airfrog-v2/ci/qemu-version', 'airfrog-v2/ci/install-qemu.sh') }}
 
       - name: Cache WAMR
         uses: actions/cache@v6

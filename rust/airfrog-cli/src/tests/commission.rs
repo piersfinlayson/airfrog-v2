@@ -434,7 +434,7 @@ async fn a_local_image_is_installed_and_left_in_ap_mode() {
             text::target::PROGRAMMED,
             "Restarting into firmware v0.4.0...",
             "Commissioning succeeded",
-            "  Use AP mode to set up Airfrog.",
+            "  Use the Airfrog Access Point to set up Airfrog.",
         ]
     );
     let s = state.lock().unwrap();

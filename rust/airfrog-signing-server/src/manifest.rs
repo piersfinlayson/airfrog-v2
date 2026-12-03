@@ -3,8 +3,7 @@
 // MIT License
 
 //! Airfrog manifests, UI manifests, firmware manifests, support firmware
-//! manifests, CLI manifests and extensions manifests. `README.md` lists their
-//! fields.
+//! manifests, CLI manifests and extensions manifests.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;

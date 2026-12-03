@@ -20,10 +20,9 @@ pub enum Command {
     /// List Airfrogs on the local network
     Scan(NoArgs),
 
-    /// Install Airfrog firmware and set its settings over serial
+    /// Install and configure Airfrog over serial
     ///
-    /// Erases the settings and extensions of an Airfrog that has them. Airfrog
-    /// is left in AP mode without --wifi-ssid.
+    /// Erases any existing settings and extensions.
     Commission(CommissionArgs),
 
     /// Display Airfrog serial output
@@ -33,105 +32,106 @@ pub enum Command {
     )]
     Monitor(MonitorArgs),
 
-    /// A Raspberry Pi Pico or Pico 2 used with Airfrog
+    /// Manage a Raspberry Pi Pico or Pico 2 acting as an Airfrog serial adapter
     #[command(
         subcommand_value_name = "COMMAND",
         subcommand_help_heading = "Commands"
     )]
     Pico(PicoArgs),
 
-    /// Display the Airfrog hardware and firmware
+    /// Display Airfrog information
     Inspect(SerialArgs),
 
     /// Install Airfrog firmware
     ///
-    /// Installs the latest release for the model of this Airfrog by default.
-    /// Airfrog restarts into the new firmware.
+    /// Installs Airfrog firmware, then restarts Airfrog. Without --version or
+    /// --firmware, installs the latest release.
     Program(ProgramArgs),
 
     /// Restart Airfrog
     ///
-    /// Airfrog restarts once no client or extension is using the target.
+    /// If a client or extension is using the target, Airfrog waits for it to
+    /// finish before restarting.
     Reboot(SerialArgs),
 
-    /// The Airfrog status LED and RGB LEDs
+    /// Manage Airfrog LEDs
     #[command(
         subcommand_value_name = "COMMAND",
         subcommand_help_heading = "Commands"
     )]
     Led(LedArgs),
 
-    /// The Airfrog connection to a WiFi network
+    /// Manage the Airfrog WiFi connection
     #[command(
         subcommand_value_name = "COMMAND",
         subcommand_help_heading = "Commands"
     )]
     Wifi(WifiArgs),
 
-    /// The Airfrog access point
+    /// Manage the Airfrog Access Point
     #[command(
         subcommand_value_name = "COMMAND",
         subcommand_help_heading = "Commands"
     )]
     ApMode(ApModeArgs),
 
-    /// The Airfrog name on the network
+    /// Manage the Airfrog hostname
     #[command(
         subcommand_value_name = "COMMAND",
         subcommand_help_heading = "Commands"
     )]
     Hostname(HostnameArgs),
 
-    /// The password that protects Airfrog
+    /// Manage the Airfrog password
     #[command(
         subcommand_value_name = "COMMAND",
         subcommand_help_heading = "Commands"
     )]
     Password(PasswordArgs),
 
-    /// Other names for Airfrog, for example a DNS entry on a router
+    /// Manage Airfrog host aliases
     #[command(
         subcommand_value_name = "COMMAND",
         subcommand_help_heading = "Commands"
     )]
     HostAlias(HostAliasArgs),
 
-    /// Websites that connect to Airfrog without asking
+    /// Manage websites authorised to connect to Airfrog
     #[command(
         subcommand_value_name = "COMMAND",
         subcommand_help_heading = "Commands"
     )]
     AuthorisedWebsite(AuthorisedWebsiteArgs),
 
-    /// Installed extensions
+    /// Manage installed extensions
     #[command(
         subcommand_value_name = "COMMAND",
         subcommand_help_heading = "Commands"
     )]
     Extension(ExtensionArgs),
 
-    /// Extensions in the Airfrog Extension Repository that aren't installed
+    /// Manage extensions available to install
     #[command(
         subcommand_value_name = "COMMAND",
         subcommand_help_heading = "Commands"
     )]
     AvailableExtension(AvailableExtensionArgs),
 
-    /// The target: the board Airfrog is connected to
+    /// Manage the microcontroller and board Airfrog is connected to
     #[command(
         subcommand_value_name = "COMMAND",
         subcommand_help_heading = "Commands"
     )]
     Target(TargetArgs),
 
-    /// The board type, boot window, target check interval and Airfrog recovery
+    /// Manage target settings
     #[command(
         subcommand_value_name = "COMMAND",
         subcommand_help_heading = "Commands"
     )]
     TargetSettings(TargetSettingsArgs),
 
-    /// The board types Airfrog supports
+    /// Manage the board types Airfrog supports
     #[command(
         subcommand_value_name = "COMMAND",
         subcommand_help_heading = "Commands"
@@ -186,9 +186,8 @@ pub struct NoArgs {}
 /// The option of the commands that work over WiFi and over serial.
 #[derive(Debug, Args)]
 pub struct SerialArgs {
-    /// Port of the USB serial adapter connected to Airfrog. Used in place of
-    /// WiFi, without logging in. Conflicts with --airfrog and
-    /// --airfrog-password.
+    /// Serial adapter port. Connects to Airfrog directly over serial instead of
+    /// WiFi. Conflicts with --airfrog and --airfrog-password.
     #[arg(long, value_name = "PORT", global = true, display_order = 900)]
     pub serial_adapter: Option<String>,
 }
@@ -199,8 +198,7 @@ pub struct CommissionArgs {
     #[arg(long, value_name = "MODEL", ignore_case = true, value_parser = model_parser())]
     pub model: u16,
 
-    /// Release to install, for example 0.3.0. The latest release by default.
-    /// Conflicts with --firmware.
+    /// Release to install, for example 0.3.0. Conflicts with --firmware.
     #[arg(long, value_name = "VERSION", conflicts_with = "firmware", value_parser = parse_version)]
     pub version: Option<String>,
 
@@ -209,17 +207,18 @@ pub struct CommissionArgs {
     #[arg(long, visible_alias = "fw", value_name = "FILE")]
     pub firmware: Option<PathBuf>,
 
-    /// Port of the USB serial adapter connected to Airfrog. Without it, the
-    /// only USB serial port is used.
+    /// Serial adapter port. If not provided the command attempts to detect a
+    /// serial adapter.
     #[arg(long, value_name = "PORT")]
     pub serial_adapter: Option<String>,
 
-    /// WiFi network name. Without it Airfrog is left in AP mode.
+    /// WiFi network name. If not provided Airfrog starts the Airfrog Access
+    /// Point.
     #[arg(long, value_name = "NAME", value_parser = parse_network_name)]
     pub wifi_ssid: Option<String>,
 
-    /// WiFi password. Empty for an open network. Without it the password is
-    /// prompted for. Requires --wifi-ssid.
+    /// WiFi password. Empty for an open network. If not provided it is prompted
+    /// for. Requires --wifi-ssid.
     #[arg(long, value_name = "PASSWORD", requires = "wifi_ssid", value_parser = parse_wifi_password)]
     pub wifi_password: Option<String>,
 
@@ -237,33 +236,32 @@ pub struct CommissionArgs {
     #[arg(long, value_name = "PASSWORD", value_parser = clap::builder::NonEmptyStringValueParser::new())]
     pub airfrog_password: Option<String>,
 
-    /// Host alias: labels of letters, digits and hyphens separated by dots,
-    /// for example airfrog.lan. Can be repeated.
+    /// Host alias, for example airfrog.lan. Can be repeated.
     #[arg(long, value_name = "ALIAS", value_parser = parse_host_alias)]
     pub host_alias: Vec<String>,
 
     #[arg(long, value_name = "BOOL", num_args = 0..=1,
         default_missing_value = "true", value_parser = clap::builder::BoolishValueParser::new(),
         hide_possible_values = true,
-        help = "Whether the target can reinstall Airfrog firmware and erase Airfrog settings when Airfrog boots. Off by default. [true|false]")]
+        help = "Enables Airfrog recovery, which lets the target reinstall Airfrog firmware or erase its settings. [true|false]")]
     pub airfrog_recovery: Option<bool>,
 
-    /// Website that connects to Airfrog without asking: a host name or IP
-    /// address with optional http(s):// and :port. Can be repeated.
+    /// Website authorised to connect to Airfrog, for example onerom.org. Can be
+    /// repeated.
     #[arg(long, value_name = "WEBSITE", value_parser = parse_website)]
     pub authorised_website: Vec<String>,
 
-    /// Verifies the flash after writing.
+    /// Verify the Airfrog's flash after writing.
     #[arg(long)]
     pub verify: bool,
 
-    /// Displays the Airfrog log after commissioning, from boot, until Ctrl-C.
-    /// Conflicts with --batch.
+    /// Displays the Airfrog log after commissioning, from boot. Press Ctrl-C to
+    /// stop. Conflicts with --batch.
     #[arg(long, conflicts_with = "batch")]
     pub follow: bool,
 
-    /// Commissions one Airfrog after another with the same settings. Conflicts
-    /// with --follow.
+    /// Commission multiple Airfrogs with the same settings. Conflicts with
+    /// --follow.
     #[arg(long, visible_aliases = ["multiple", "multi"])]
     pub batch: bool,
 }
@@ -276,14 +274,14 @@ pub struct MonitorArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum MonitorCommand {
-    /// Display the Airfrog log until Ctrl-C
+    /// Display the Airfrog log. Press Ctrl-C to stop
     Log(MonitorLogArgs),
 }
 
 #[derive(Debug, Args)]
 pub struct MonitorLogArgs {
-    /// Port of the USB serial adapter connected to Airfrog. Without it, the
-    /// only USB serial port is used.
+    /// Serial adapter port. If not provided the command attempts to detect a
+    /// serial adapter.
     #[arg(long, value_name = "PORT")]
     pub serial_adapter: Option<String>,
 
@@ -332,15 +330,16 @@ pub struct PicoSerialAdapterArgs {
 
 #[derive(Debug, Args)]
 pub struct ProgramArgs {
-    /// Release to install, for example 0.3.0. The latest release by default.
-    /// Conflicts with --firmware.
+    /// Release to install, for example 0.3.0. Conflicts with --firmware.
     #[arg(long, value_name = "VERSION", conflicts_with = "firmware", value_parser = parse_version)]
     pub version: Option<String>,
 
-    /// Local Airfrog firmware image. Unsigned firmware, or firmware older than
-    /// Airfrog's, installs only over the AP started with the recovery button.
-    /// Conflicts with --version.
-    #[arg(long, visible_alias = "fw", value_name = "FILE")]
+    #[arg(
+        long,
+        visible_alias = "fw",
+        value_name = "FILE",
+        help = "Local Airfrog firmware file. Unsigned or older firmware can only be installed over the Airfrog Access Point started with the recovery button or with airfrog commission."
+    )]
     pub firmware: Option<PathBuf>,
 }
 
@@ -355,7 +354,7 @@ pub struct LedArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum LedCommand {
-    /// Display the status LED settings and the RGB LED colours
+    /// Display LED settings
     Inspect(NoArgs),
 
     /// Change the status LED setting
@@ -379,7 +378,7 @@ pub enum LedCommand {
 pub struct LedUpdateArgs {
     #[arg(long, value_name = "BOOL", group = "led_update", num_args = 0..=1,
         default_missing_value = "true", value_parser = clap::builder::BoolishValueParser::new(),
-        hide_possible_values = true, help = "Whether the status LED is disabled. When disabled it is off unless overridden. [true|false]")]
+        hide_possible_values = true, help = "Disables the status LED. When disabled it is off unless overridden. [true|false]")]
     pub status_led_disabled: Option<bool>,
 }
 
@@ -409,7 +408,7 @@ pub struct LedRgbArgs {
     #[arg(long, value_name = "COLOUR", required = true, value_parser = parse_colour)]
     pub colour: Vec<[u8; 3]>,
 
-    /// Sets the current colours. The default without --boot.
+    /// Sets the current colours.
     #[arg(long)]
     pub current: bool,
 
@@ -439,9 +438,6 @@ pub enum WifiCommand {
     Scan(NoArgs),
 
     /// Join a WiFi network
-    ///
-    /// Airfrog leaves the network it has joined. Every connection to Airfrog
-    /// closes.
     Join(WifiJoinArgs),
 }
 
@@ -453,25 +449,23 @@ pub struct WifiUpdateArgs {
         hide_possible_values = true, help = "Uses less power. Airfrog responds more slowly. [true|false]")]
     pub wifi_power_save: Option<bool>,
 
-    /// How often Airfrog looks for a stronger access point of the network it
-    /// has joined. 0 to disable, otherwise at least 60.
-    #[arg(long, value_name = "SECONDS", group = "wifi_update", value_parser = parse_rescan_interval)]
+    #[arg(long, value_name = "SECONDS", group = "wifi_update", value_parser = parse_rescan_interval,
+        help = "How often Airfrog looks for an access point with better signal. Minimum 60 s. 0: disabled.")]
     pub rescan_interval: Option<u32>,
 
-    /// How much stronger another access point of the network must be for
-    /// Airfrog to join it. 1 to 100.
-    #[arg(long, value_name = "DB", group = "wifi_update", value_parser = parse_rescan_threshold)]
+    #[arg(long, value_name = "DB", group = "wifi_update", value_parser = parse_rescan_threshold,
+        help = "How much better signal must be for Airfrog to move access points. 1 to 100 dB.")]
     pub rescan_threshold: Option<u16>,
 }
 
 #[derive(Debug, Args)]
 pub struct WifiJoinArgs {
-    /// Network name.
+    /// WiFi network name.
     #[arg(long, value_name = "NAME", value_parser = parse_network_name)]
     pub wifi_ssid: String,
 
-    /// WiFi password. Empty for an open network. Without it or
-    /// --retain-wifi-password the password is prompted for. Conflicts with
+    /// WiFi password. Empty for an open network. If neither this nor
+    /// --retain-wifi-password is provided it is prompted for. Conflicts with
     /// --retain-wifi-password.
     #[arg(long, value_name = "PASSWORD", value_parser = parse_wifi_password)]
     pub wifi_password: Option<String>,
@@ -480,7 +474,7 @@ pub struct WifiJoinArgs {
     #[arg(long, conflicts_with = "wifi_password")]
     pub retain_wifi_password: bool,
 
-    /// Static IP address. DHCP without it. Requires --subnet-mask.
+    /// Static IP address. If not provided DHCP is used. Requires --subnet-mask.
     #[arg(long, value_name = "ADDRESS", requires = "subnet_mask", value_parser = parse_ip_address)]
     pub ip_address: Option<Ipv4Addr>,
 
@@ -488,7 +482,7 @@ pub struct WifiJoinArgs {
     #[arg(long, value_name = "MASK", requires = "ip_address", value_parser = parse_subnet_mask)]
     pub subnet_mask: Option<Ipv4Addr>,
 
-    /// Router address. Requires --ip-address.
+    /// Gateway address. Requires --ip-address.
     #[arg(long, value_name = "ADDRESS", requires = "ip_address", value_parser = parse_address)]
     pub gateway: Option<Ipv4Addr>,
 
@@ -508,28 +502,25 @@ pub struct ApModeArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum ApModeCommand {
-    /// Display AP mode
+    /// Display the Airfrog Access Point state and connected devices
     Inspect(NoArgs),
 
-    /// Stop AP mode
-    ///
-    /// After Airfrog joins a WiFi network, AP mode remains active for 2
-    /// minutes while a device is connected to it.
+    /// Disable the Airfrog Access Point
     Off(NoArgs),
 
-    /// Change the AP's network name and password
+    /// Change the Airfrog Access Point network name and password
     ///
-    /// Works only over the AP. Every connection over the AP closes.
+    /// Only works over the Airfrog Access Point.
     Update(ApModeUpdateArgs),
 }
 
 #[derive(Debug, Args)]
 pub struct ApModeUpdateArgs {
-    /// Network name.
+    /// Airfrog Access Point network name.
     #[arg(long, value_name = "NAME", value_parser = parse_network_name)]
     pub ssid: String,
 
-    /// Password. Without it the password is prompted for twice.
+    /// Airfrog Access Point password. If not provided it is prompted for.
     #[arg(long, value_name = "PASSWORD")]
     pub password: Option<String>,
 }
@@ -546,9 +537,6 @@ pub struct HostnameArgs {
 #[derive(Debug, Subcommand)]
 pub enum HostnameCommand {
     /// Change the Airfrog hostname
-    ///
-    /// Airfrog reconnects to WiFi with the new name. Every connection to
-    /// Airfrog closes.
     Update(HostnameUpdateArgs),
 }
 
@@ -572,30 +560,24 @@ pub struct PasswordArgs {
 #[derive(Debug, Subcommand)]
 pub enum PasswordCommand {
     /// Set a password on an Airfrog without one
-    ///
-    /// Every connection to Airfrog closes.
     Set(PasswordSetArgs),
 
     /// Change the Airfrog password
-    ///
-    /// Every connection to Airfrog closes.
     Update(PasswordSetArgs),
 
     /// Remove the Airfrog password
-    ///
-    /// Every connection to Airfrog closes.
     Remove(NoArgs),
 
     /// Replace a forgotten password without logging in
     ///
-    /// Works only over the AP started by holding the recovery button for 3
-    /// seconds. Every connection to Airfrog closes.
+    /// Only works over the Airfrog Access Point started with the recovery
+    /// button.
     Reset(PasswordSetArgs),
 }
 
 #[derive(Debug, Args)]
 pub struct PasswordSetArgs {
-    /// New password. Without it the password is prompted for twice.
+    /// New password. If not provided it is prompted for.
     #[arg(long, value_name = "PASSWORD", value_parser = clap::builder::NonEmptyStringValueParser::new())]
     pub new_password: Option<String>,
 }
@@ -623,8 +605,7 @@ pub enum HostAliasCommand {
 
 #[derive(Debug, Args)]
 pub struct HostAliasItemArgs {
-    /// Host alias: labels of letters, digits and hyphens separated by dots,
-    /// for example airfrog.lan.
+    /// Host alias, for example airfrog.lan.
     #[arg(long, value_name = "ALIAS", value_parser = parse_host_alias)]
     pub host_alias: String,
 }
@@ -652,8 +633,7 @@ pub enum AuthorisedWebsiteCommand {
 
 #[derive(Debug, Args)]
 pub struct WebsiteArgs {
-    /// Website: a host name or IP address with optional http(s):// and
-    /// :port, for example onerom.org.
+    /// Website, for example onerom.org.
     #[arg(long, value_name = "WEBSITE")]
     pub website: String,
 }
@@ -677,7 +657,7 @@ pub enum ExtensionCommand {
 
     /// Update an extension, or every extension with a newer version
     ///
-    /// Also reinstalls an extension built for another WAMR version.
+    /// Also reinstalls an extension built for other Airfrog firmware.
     Update(ExtensionUpdateArgs),
 
     /// Remove an extension
@@ -691,9 +671,9 @@ pub struct ExtensionInstallArgs {
     #[arg(long, value_name = "NAME", group = "source")]
     pub extension: Option<String>,
 
-    /// Extension package file, NAME-VERSION.afx, or extension image file. A
-    /// package or an unsigned image installs only over serial or the AP
-    /// started with the recovery button. Conflicts with --extension.
+    /// Extension package or image file. A package or unsigned image can only be
+    /// installed over serial or the Airfrog Access Point started with the
+    /// recovery button. Conflicts with --extension.
     #[arg(long, value_name = "FILE", group = "source")]
     pub file: Option<PathBuf>,
 }
@@ -760,23 +740,15 @@ pub enum TargetCommand {
     Inspect(SerialArgs),
 
     /// Reset the target
-    ///
-    /// Uses the reset pin, and the boot pin with --bootloader, of the board
-    /// type in the target settings.
     Reset(TargetResetArgs),
 
     /// Read target memory over SWD
-    ///
-    /// Displays the data, or saves it with --output.
     Peek(TargetPeekArgs),
 
     /// Write target memory over SWD
     Poke(TargetPokeArgs),
 
     /// Program a UF2 file to target flash through the target bootloader
-    ///
-    /// The target reboots into the new firmware unless --bootloader or
-    /// --no-reboot is used.
     Program(TargetProgramArgs),
 }
 
@@ -801,7 +773,8 @@ pub struct TargetPeekArgs {
     #[arg(long, short, visible_alias = "out", value_name = "FILE")]
     pub output: Option<PathBuf>,
 
-    /// Bytes per access: 1, 2 or 4. The default is the widest the address and length allow.
+    /// Bytes per access. If not provided the widest the address and length
+    /// allow is used.
     #[arg(long, value_name = "BYTES",
         value_parser = clap::builder::PossibleValuesParser::new(["1", "2", "4"])
             .map(|s| s.parse::<u32>().expect("a possible value")))]
@@ -823,7 +796,8 @@ pub struct TargetPokeArgs {
     #[arg(long, value_name = "FILE", group = "poke_data")]
     pub file: Option<PathBuf>,
 
-    /// Bytes per access: 1, 2 or 4. The default is the widest the address and length allow.
+    /// Bytes per access. If not provided the widest the address and length
+    /// allow is used.
     #[arg(long, value_name = "BYTES",
         value_parser = clap::builder::PossibleValuesParser::new(["1", "2", "4"])
             .map(|s| s.parse::<u32>().expect("a possible value")))]
@@ -841,13 +815,12 @@ pub struct TargetProgramArgs {
     #[arg(long)]
     pub bootloader: bool,
 
-    /// Doesn't reboot the target after programming. It remains in its
-    /// bootloader until it is reset. Conflicts with --bootloader.
+    /// Doesn't reboot the target after programming. Conflicts with
+    /// --bootloader.
     #[arg(long, short, conflicts_with = "bootloader")]
     pub no_reboot: bool,
 
-    /// Reads the flash back and compares it with the UF2 file before any
-    /// reboot.
+    /// Verify the target's flash after writing.
     #[arg(long)]
     pub verify: bool,
 }
@@ -891,7 +864,7 @@ pub struct TargetSettingsUpdateArgs {
     #[arg(long, value_name = "BOOL", group = "target_update", num_args = 0..=1,
         default_missing_value = "true", value_parser = clap::builder::BoolishValueParser::new(),
         hide_possible_values = true,
-        help = "Whether the target can reinstall Airfrog firmware and erase Airfrog settings when Airfrog boots. Turning it on works only over serial, the AP during first setup or the AP started with the recovery button. [true|false]")]
+        help = "Enables Airfrog recovery, which lets the target reinstall Airfrog firmware or erase its settings. Can only be enabled over serial or the Airfrog Access Point during first setup or started with the recovery button. [true|false]")]
     pub airfrog_recovery: Option<bool>,
 }
 
@@ -1120,7 +1093,7 @@ fn parse_address(s: &str) -> Result<Ipv4Addr, String> {
         .map_err(|_| text::args::NOT_IP_ADDRESS.to_string())
 }
 
-/// A static IP address, which can't be 0.0.0.0.
+/// An IP address other than 0.0.0.0.
 fn parse_ip_address(s: &str) -> Result<Ipv4Addr, String> {
     match parse_address(s)? {
         ip if ip.is_unspecified() => Err(text::args::NOT_IP_ADDRESS.to_string()),

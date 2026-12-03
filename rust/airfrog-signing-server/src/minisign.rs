@@ -2,8 +2,7 @@
 //
 // MIT License
 
-//! minisign signature files with legacy Ed25519 signatures. `README.md`
-//! specifies them.
+//! minisign signature files with legacy Ed25519 signatures.
 
 use base64ct::{Base64, Encoding};
 

@@ -264,7 +264,7 @@ fn a_module_whose_memory_can_grow_is_refused() {
         };
         assert_eq!(
             module::check(&wasm.bytes()).unwrap_err(),
-            "The WASM module's memory can grow. Link it with --max-memory equal to --initial-memory."
+            "The WASM module's memory must not grow. Link it with --max-memory equal to --initial-memory."
         );
     }
 }
@@ -275,14 +275,12 @@ fn a_module_importing_from_outside_afx_is_refused() {
     wasm.imports.push(("env", "abort"));
     assert_eq!(
         module::check(&wasm.bytes()).unwrap_err(),
-        "The WASM module imports abort from env. A module imports only from afx."
+        "The WASM module imports abort from env. It must only import from afx."
     );
 }
 
 fn allocator_failure(name: &str) -> String {
-    format!(
-        "The WASM module exports {name}. WAMR would use it to manage the memory of the data Airfrog passes to callbacks."
-    )
+    format!("The WASM module must not export {name}.")
 }
 
 #[test]
@@ -349,20 +347,24 @@ fn a_module_exporting_a_callback_with_another_type_is_refused() {
     for (wasm, failure) in [
         (
             typed("afx_call_timer", &[I32, I32], &[]),
-            "afx_call_timer with another type. Airfrog calls it with 3 i32 parameters",
+            "afx_call_timer must take 3 i32 parameters",
         ),
         (
             typed("afx_call_timer", &[I32, I32, I64], &[]),
-            "afx_call_timer with another type. Airfrog calls it with 3 i32 parameters",
+            "afx_call_timer must take 3 i32 parameters",
         ),
         (
             typed("afx_call_socket", &[I32; 7], &[I32]),
-            "afx_call_socket with another type. Airfrog calls it with 7 i32 parameters",
+            "afx_call_socket must take 7 i32 parameters",
+        ),
+        (
+            typed("afx_start", &[I32], &[]),
+            "afx_start must take no parameters",
         ),
     ] {
         assert_eq!(
             module::check(&wasm.bytes()).unwrap_err(),
-            format!("The WASM module exports {failure} and without a result.")
+            format!("The WASM module's {failure} and return nothing.")
         );
     }
     module::check(&typed("afx_call_done", &[I32; 5], &[]).bytes()).unwrap();
@@ -394,7 +396,7 @@ fn a_module_whose_table_can_grow_is_refused() {
         };
         assert_eq!(
             module::check(&wasm.bytes()).unwrap_err(),
-            "The WASM module's table can grow. Link it without --growable-table."
+            "The WASM module's table must not grow. Link it without --growable-table."
         );
     }
 }
@@ -408,7 +410,7 @@ fn a_module_with_64_bit_memory_is_refused() {
     };
     assert_eq!(
         module::check(&wasm.bytes()).unwrap_err(),
-        "The WASM module's memory is 64-bit. Build it with 32-bit memory."
+        "The WASM module's memory must be 32-bit."
     );
 }
 
@@ -469,10 +471,18 @@ fn a_file_that_isnt_a_module_is_refused() {
     for bytes in [&b""[..], b"\0asm", b"not wasm", &Wasm::good().bytes()[..20]] {
         let error = module::check(bytes).unwrap_err();
         assert!(
-            error.starts_with("The WASM module isn't valid: "),
+            error.starts_with("Invalid WASM module (") && error.ends_with(")."),
             "{error}"
         );
     }
+}
+
+#[test]
+fn a_component_is_refused() {
+    assert_eq!(
+        module::check(b"\0asm\x0d\x00\x01\x00").unwrap_err(),
+        "The WASM module must be a core module not a component."
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -585,9 +595,11 @@ fn wamrc_compiles_with_each_models_options() {
 fn another_wamrc_is_refused() {
     let dir = TempDir::new().unwrap();
     let wasm = Wasm::good().bytes();
-    let required = format!(
-        "airfrog-ext requires wamrc {WAMR} with --enable-termination-checks, built by airfrog-v2's ci/build-wamrc.sh. Use --wamrc or AIRFROG_WAMRC to select it."
-    );
+    let required = |what: String| {
+        format!(
+            "wamrc {WAMR} with --enable-termination-checks is required ({what}). Use --wamrc or AIRFROG_WAMRC to select it."
+        )
+    };
     let path = dir.path().join("wamrc");
     let wrong = fake_wamrc(
         dir.path(),
@@ -597,28 +609,23 @@ fn another_wamrc_is_refused() {
     );
     assert_eq!(
         wrong.compile(&wasm, MODELS[0]).unwrap_err(),
-        format!("{} is \"wamrc 2.4.4\". {required}", path.display())
+        required(format!("{} is \"wamrc 2.4.4\"", path.display()))
     );
     let unpatched = fake_wamrc(dir.path(), &format!("wamrc {WAMR}"), "  --xip", false);
     assert_eq!(
         unpatched.compile(&wasm, MODELS[0]).unwrap_err(),
-        format!(
-            "{} doesn't have --enable-termination-checks. {required}",
+        required(format!(
+            "{} doesn't have --enable-termination-checks",
             path.display()
-        )
+        ))
     );
     let missing = Wamrc::new(dir.path().join("missing"));
     let error = missing.compile(&wasm, MODELS[0]).unwrap_err();
     assert!(
-        error.starts_with(&format!(
-            "Can't run wamrc {}: ",
-            dir.path().join("missing").display()
-        )),
+        error.starts_with("Can't run wamrc (")
+            && error.ends_with("). Use --wamrc or AIRFROG_WAMRC to select it."),
         "{error}"
     );
-    assert!(error.ends_with(
-        "Build it with airfrog-v2's ci/build-wamrc.sh and use --wamrc or AIRFROG_WAMRC to select it."
-    ));
 }
 
 #[test]
@@ -776,7 +783,7 @@ fn a_module_failing_a_check_isnt_packaged() {
     let tools = TempDir::new().unwrap();
     assert_eq!(
         package::package(dir.path(), &wamrc(tools.path())).unwrap_err(),
-        "The WASM module imports fd_write from wasi_snapshot_preview1. A module imports only from afx."
+        "The WASM module imports fd_write from wasi_snapshot_preview1. It must only import from afx."
     );
     assert!(!dir.path().join("hello-1.0.0.afx").exists());
 }
@@ -973,7 +980,7 @@ fn a_module_failing_a_check_isnt_published() {
                 &wamrc(tools.path()),
             )
             .unwrap_err()
-            .starts_with("The WASM module exports malloc.")
+            .starts_with("The WASM module must not export malloc.")
     );
     assert!(!repo_dir.path().join("hello").exists());
     assert_eq!(repository.list.version, 1);

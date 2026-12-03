@@ -29,35 +29,27 @@ pub const OVER_USB: &str = text::select::OVER_USB;
 pub enum RecoveryCommand {
     /// Reinstall Airfrog firmware through One ROM
     ///
-    /// One ROM must be connected by USB and fitted to Airfrog. The One ROM
-    /// flash the recovery overwrites is backed up. One ROM runs the recovery
-    /// firmware until it is power cycled, when Airfrog reinstalls its
-    /// firmware. One ROM is then restored from the backup.
+    /// One ROM must be connected to Airfrog and to this computer by USB.
     Reinstall(ReinstallArgs),
 
-    /// Erase the Airfrog settings, password and extensions through One ROM
+    /// Erase Airfrog settings and extensions through One ROM
     ///
-    /// The Airfrog firmware is retained. One ROM is backed up and restored as
-    /// for reinstall.
+    /// The Airfrog firmware is retained.
     EraseSettings(EraseSettingsArgs),
 
-    /// Start One ROM as the USB serial adapter for commissioning Airfrog
-    /// again over serial
+    /// Use One ROM as a serial adapter to commission Airfrog
     ///
-    /// One ROM runs the serial firmware from RAM, so its flash doesn't
-    /// change. The wiring and the commissioning steps are at
-    /// airfrog.org/commissioning.
+    /// See airfrog.org/commissioning for the wiring.
     Commission(CommissionArgs),
 }
 
 #[derive(Debug, Args)]
 pub struct ReinstallArgs {
-    /// Release to install, for example 0.3.0. The latest release by default.
-    /// Conflicts with --firmware.
+    /// Release to install, for example 0.3.0. Conflicts with --firmware.
     #[arg(long, value_name = "VERSION", conflicts_with = "firmware", value_parser = crate::args::parse_version)]
     pub version: Option<String>,
 
-    /// Local Airfrog firmware image. Conflicts with --version and --model.
+    /// Local Airfrog firmware file. Conflicts with --version and --model.
     #[arg(
         long,
         visible_alias = "fw",
@@ -66,14 +58,13 @@ pub struct ReinstallArgs {
     )]
     pub firmware: Option<PathBuf>,
 
-    /// The Airfrog model fitted. Required without --firmware. Conflicts with
+    /// Airfrog model. Required if --firmware isn't provided. Conflicts with
     /// --firmware.
     #[arg(long, value_name = "MODEL", required_unless_present = "firmware", ignore_case = true,
         value_parser = crate::args::model_parser())]
     pub model: Option<u16>,
 
-    /// Directory the One ROM flash the recovery overwrites is backed up to.
-    /// Created if it doesn't exist.
+    /// Directory One ROM's flash is backed up to before recovery.
     #[arg(long, value_name = "DIR")]
     pub onerom_backup: PathBuf,
 
@@ -84,8 +75,7 @@ pub struct ReinstallArgs {
 
 #[derive(Debug, Args)]
 pub struct EraseSettingsArgs {
-    /// Directory the One ROM flash the recovery overwrites is backed up to.
-    /// Created if it doesn't exist.
+    /// Directory One ROM's flash is backed up to before recovery.
     #[arg(long, value_name = "DIR")]
     pub onerom_backup: PathBuf,
 
@@ -96,7 +86,7 @@ pub struct EraseSettingsArgs {
 
 #[derive(Debug, Args)]
 pub struct CommissionArgs {
-    /// Local build of the serial firmware, which One ROM runs from RAM.
+    /// Local build of the serial firmware.
     #[arg(long, value_name = "FILE")]
     pub recovery_firmware: Option<PathBuf>,
 }

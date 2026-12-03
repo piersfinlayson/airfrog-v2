@@ -1,6 +1,6 @@
 # airfrog-v2
 
-Airfrog is a WiFi transport to MCUs. J1 connects it to its target. On v0.2.0
+Airfrog is a WiFi transport to microcontrollers. J1 connects it to its target. On v0.2.0
 J1 fits One ROM Fire's 2x5 header, and other boards connect to it by wires. The
 firmware builds for each Airfrog model: Mini with an ESP32-C3-MINI-1 and Pro
 with an ESP32-S3-MINI-1-N4R2.
@@ -9,57 +9,60 @@ with an ESP32-S3-MINI-1-N4R2.
 |---|---|
 | `apps/airfrog/` | The Airfrog firmware |
 | `apps/factory/` | The factory app and the bootloader with the recovery hook |
-| `apps/airfrog/main/vendor/` | The home page's styles (`base.css`) and Airfrog's internal JS setup module |
+| `apps/airfrog/main/vendor/` | The home page's styles (`base.css`) and the Airfrog internal JS setup module |
 | `components/` | Code the apps use |
 | `components/protocol/` | The WebSocket protocol and One ROM I2C relay, without ESP-IDF |
 | `components/recovery/` | The recovery hook's logic and the factory app's request handling, without ESP-IDF |
 | `components/leds/` | The status LED's priority and patterns, without ESP-IDF |
 | `onerom/` | One ROM's recovery and serial firmware |
-| `test/` | Tests of `components/protocol/`, `components/recovery/` and `components/leds/`, and of the Airfrog firmware in QEMU |
+| `test/` | Host tests of the components, and tests of the Airfrog firmware in QEMU |
 | `pico/` | The Pico's serial adapter firmware |
 | `rust/` | Airfrog's Rust crates and its signing server |
 | `docs/` | The WebSocket and recovery protocols |
+| `ci/` | Build, test and release scripts |
+| `esp-idf/` | Patches to ESP-IDF |
+| `wamr/` | The pinned WAMR version and its patches |
 
 Building, testing and releasing are in [DEVELOPING.md](DEVELOPING.md).
 
 ## Commissioning
 
 Commissioning writes a release, or keeps the firmware Airfrog runs, then
-sends Airfrog's settings over serial. Airfrog is powered from J1's 5V, so the target must be
+sends Airfrog's settings over serial. Airfrog is powered from J1's 5 V, so the target must be
 powered.
 
 airfrog.org/commissioning runs in Chrome or Edge with a 3.3 V USB serial
-adapter on J2. The `airfrog` CLI uses the same adapter:
+adapter on J2. The `airfrog` CLI uses the same serial adapter:
 
 ```bash
 airfrog commission --model mini --firmware build/airfrog/mini/release/airfrog-mini.factory.bin --wifi-ssid NETWORK
 airfrog monitor log
 ```
 
-A Pico or Pico 2 running the firmware `ci/build-pico.sh` builds is an adapter.
+A Pico or Pico 2 running the firmware `ci/build-pico.sh` builds is a serial adapter.
 `airfrog pico program serial-adapter --firmware
-build/pico/pico-airfrog-serial-adapter.uf2` programs it. Setting the adapter's
+build/pico/pico-airfrog-serial-adapter.uf2` programs it. Setting the serial adapter's
 port to 1200 baud reboots it into BOOTSEL mode, as pico-sdk's USB serial does.
 One ROM's serial firmware does the same. Behind a hub, macOS may not
-power the Pico in BOOTSEL, so plug it straight into the Mac.
+power the Pico in BOOTSEL, so connect it directly to the Mac.
 
 Logs are on J2's TX at 115200 baud.
 
 ## WiFi
 
-Airfrog joins the network stored in its NVS. On a network Airfrog's home
-page is at http://HOSTNAME.local/, http://airfrog.local/ by default.
+Airfrog joins the network stored in its NVS. On a network the Airfrog
+home page is at http://HOSTNAME.local/, http://airfrog.local/ by default.
 
-With no network stored, or after failing to join for 10 minutes, Airfrog starts
-AP mode: a WPA2/WPA3 access point named
-`airfrog-XXXX` with password `airfrogx`, which SET_WIFI_AP changes. Airfrog's
-home page is then at http://192.168.4.1/ and every DNS name resolves to it.
-In AP mode Airfrog tries to join its network every 30 seconds. AP mode ends
-once Airfrog has joined. With a station on the access point it ends 2 minutes
-later, or at WIFI_AP_STOP.
+When Airfrog doesn't have a network stored, or has failed to join it for 10
+minutes, it starts the Airfrog Access Point, a WPA2/WPA3 network named
+`airfrog-XXXX` with password `airfrogx`, which SET_WIFI_AP changes. The
+Airfrog home page is then at http://192.168.4.1/ and every DNS name resolves to it.
+While the Airfrog Access Point is on, Airfrog tries to join its network every
+30 seconds. Once Airfrog has joined, the Airfrog Access Point is disabled. With
+a station connected to it, it is disabled 2 minutes later or at WIFI_AP_STOP.
 
-Holding the recovery button for 3 s while Airfrog runs starts AP mode for 5
-minutes, and Airfrog stays on its network. What a client can do depends on how
+Holding the recovery button for 3 s while Airfrog runs starts the Airfrog Access
+Point for 5 minutes, and Airfrog stays on its network. What a client can do depends on how
 it is connected (`docs/websocket-protocol.md`, "Interfaces"). A packet for the access point's
 address that arrives through the station is dropped, as is one for the
 station's address that arrives through the access point.
@@ -74,22 +77,22 @@ lists the boards Airfrog supports.
 With a One ROM target, Airfrog reaches One ROM's firmware over I2C on J1-8 and
 J1-10, One ROM's SEL_B and SEL_A, as One ROM's
 `plugins/system/usb/I2C-PROTOCOL.md` specifies. SDA is SEL_B on fire-24-d,
-fire-24-e and fire-24-eadb01, and SEL_A on the other boards. Airfrog finds
-which by reading One ROM's identity block both ways round.
+fire-24-e and fire-24-eadb01, and SEL_A on the other boards. When the board is unknown,
+Airfrog finds which by reading One ROM's identity block both ways round.
 
-### Airfrog's home page
+### The Airfrog home page
 
-Airfrog's home page reads the Airfrog manifest, signed by a release key, then
-loads Airfrog's full user interface from the UI manifest and the firmware
+The Airfrog home page reads the Airfrog manifest, signed by a release key, then
+loads the Airfrog UI from the UI manifest and the firmware
 manifest at the addresses it contains. Each is signed by the key the Airfrog
 manifest lists for it, or is at an https address when the Airfrog manifest
 doesn't list a key. It checks
-every file before it starts the full user interface. When the full user interface
-doesn't load, or the URL ends `#local`, Airfrog's home page provides Airfrog's
-setup instead, with the reason. Airfrog's setup has the Network and System
-tabs of Airfrog's full user interface, and Target settings on Advanced. It
-updates the firmware from a file, and also from the firmware manifest when the
-full user interface requires newer firmware.
+every file before it starts the Airfrog UI. When the Airfrog UI doesn't load,
+or the URL ends `#local`, the Airfrog home page provides the Airfrog internal JS
+setup module instead, with the reason. The setup module has the Network and
+System tabs of the Airfrog UI, and Target settings on Advanced. It updates the
+firmware from a file, and also from the firmware manifest when the Airfrog UI
+requires newer firmware.
 
 ### Firmware update
 
@@ -97,7 +100,7 @@ AIRFROG_CMD's OTA commands over the WebSocket write a new firmware to the
 inactive OTA slot and restart into it. The bootloader returns to the previous
 firmware if OTA_CONFIRM doesn't arrive within 2 minutes. Airfrog checks the
 signature as the image arrives, and installs unsigned or older firmware only
-over the access point started with the recovery button.
+over the Airfrog Access Point started with the recovery button.
 
 ### Serial
 

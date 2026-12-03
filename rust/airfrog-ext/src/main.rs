@@ -23,8 +23,7 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Makes the extension project NAME in this directory. Its WASM module
-    /// logs each event.
+    /// Create an extension project in this directory.
     New {
         /// The extension's name.
         name: String,
@@ -34,18 +33,16 @@ enum Command {
         lang: LangArg,
     },
 
-    /// Replaces the WASM API headers in this C project's include directory
-    /// with this airfrog-ext's.
+    /// Update this C project's WASM API headers.
     Api,
 
-    /// Checks extension-meta.json and the WASM module in this directory and
-    /// writes the extension package NAME-VERSION.afx.
+    /// Check and package the extension in this directory.
     Package {
         #[command(flatten)]
         wamrc: WamrcArgs,
     },
 
-    /// Publishes an extension package in the Airfrog Extension Repository.
+    /// Publish an extension package to the Airfrog Extension Repository.
     Publish {
         /// The extension package.
         package: PathBuf,
@@ -53,13 +50,14 @@ enum Command {
         #[command(flatten)]
         repository: RepositoryArgs,
 
-        /// The repository's address. Default: the directory of
-        /// EXTENSIONS_MANIFEST in airfrog-site's urls.toml.
+        /// Repository address. If not provided the address in airfrog-site's
+        /// urls.toml is used.
         #[arg(long, value_name = "URL")]
         url: Option<Url>,
 
-        /// The airfrog-site directory.
-        #[arg(long, env = "SITE", value_name = "DIR",
+        /// The airfrog-site directory. If not provided the airfrog-site beside
+        /// airfrog-v2 is used.
+        #[arg(long, env = "SITE", value_name = "DIR", hide_default_value = true,
               default_value = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../airfrog-site"))]
         site: PathBuf,
 
@@ -67,7 +65,7 @@ enum Command {
         wamrc: WamrcArgs,
     },
 
-    /// Marks an extension depublished in the signed list.
+    /// Depublish an extension.
     Depublish {
         /// The extension's name.
         name: String,
@@ -85,8 +83,8 @@ enum LangArg {
 
 #[derive(clap::Args)]
 struct WamrcArgs {
-    /// wamrc, built by airfrog-v2's ci/build-wamrc.sh. Default: wamrc in
-    /// airfrog-ext's directory.
+    /// Path to wamrc. If not provided, wamrc in airfrog-ext's directory is
+    /// used.
     #[arg(long = "wamrc", env = "AIRFROG_WAMRC", value_name = "PATH")]
     path: Option<PathBuf>,
 }
@@ -121,24 +119,20 @@ fn run(command: Command) -> Result<(), String> {
                 LangArg::C => Lang::C,
                 LangArg::Rust => Lang::Rust,
             };
-            project::new(Path::new("."), &name, lang)?;
-            let build = lang.build_command();
-            let dir = match lang {
-                Lang::C => ", where DIR is wasi-sdk's directory",
-                Lang::Rust => "",
-            };
-            println!(
-                "Wrote {name}. In {name}, build it with {build}{dir}, then package it with airfrog-ext package."
-            );
+            let files = project::new(Path::new("."), &name, lang)?;
+            println!("Created {name}:");
+            list(&files);
+            println!("See {name}/{}.", project::README);
         }
         Command::Api => {
             let files = project::api(Path::new("."))?;
-            println!("Wrote {}.", files.join(", "));
+            println!("Updated:");
+            list(&files);
         }
         Command::Package { wamrc } => {
             let path = package::package(Path::new("."), &wamrc.wamrc())?;
             let name = path.file_name().unwrap_or_default();
-            println!("Wrote {}.", name.to_string_lossy());
+            println!("Created {}.", name.to_string_lossy());
         }
         Command::Publish {
             package,
@@ -168,6 +162,13 @@ fn run(command: Command) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Displays each of `files` on its own indented line.
+fn list(files: &[String]) {
+    for file in files {
+        println!("  {file}");
+    }
 }
 
 fn unsigned() {

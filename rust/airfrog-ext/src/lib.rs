@@ -2,8 +2,7 @@
 //
 // MIT License
 
-//! `airfrog-ext`, which makes, packages and publishes Airfrog extensions.
-
+//! Creates, packages and publishes [Airfrog](https://airfrog.org) extensions.
 use std::fs;
 use std::path::Path;
 
@@ -20,6 +19,13 @@ pub mod wamrc;
 use image::Image;
 use meta::Metadata;
 use wamrc::{MODELS, WAMR, Wamrc};
+
+/// `error`'s text for a message that displays it in brackets, without its
+/// final full stop.
+fn detail(error: &dyn std::fmt::Display) -> String {
+    let text = error.to_string();
+    text.strip_suffix('.').map(str::to_owned).unwrap_or(text)
+}
 
 /// The extension images of `metadata`'s extension, whose WASM module is
 /// `wasm`. Checks the module and compiles it for every model.
@@ -67,4 +73,13 @@ pub fn repository_url(site: &Path) -> Result<Url, String> {
         .and_then(|host| host.join(list))
         .and_then(|list| list.join("./"))
         .map_err(|e| fail(&e))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn detail_removes_a_final_full_stop() {
+        assert_eq!(super::detail(&"Access is denied."), "Access is denied");
+        assert_eq!(super::detail(&"at offset 0x0"), "at offset 0x0");
+    }
 }

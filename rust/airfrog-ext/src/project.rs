@@ -7,7 +7,7 @@
 
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::meta;
 
@@ -63,12 +63,15 @@ pub const HEADERS: [(&str, &str); 3] = [
 /// The airfrog-ext-api version a new Rust project depends on.
 pub const API_VERSION: &str = env!("AIRFROG_EXT_API_VERSION");
 
+/// A new project's README.
+pub const README: &str = "README.md";
+
 /// A C project's header directory.
 pub const INCLUDE: &str = "include";
 
 /// Makes the project of extension `name` in `parent/name`. Returns its
-/// directory.
-pub fn new(parent: &Path, name: &str, lang: Lang) -> Result<PathBuf, String> {
+/// files' paths in the project.
+pub fn new(parent: &Path, name: &str, lang: Lang) -> Result<Vec<String>, String> {
     meta::check_name(name)?;
     let build_output = match lang {
         Lang::C => format!("build/{name}.wasm"),
@@ -94,10 +97,22 @@ pub fn new(parent: &Path, name: &str, lang: Lang) -> Result<PathBuf, String> {
             .replace("{{api_version}}", API_VERSION)
             .replace("{{target}}", RUST_TARGET)
     };
-    let mut files = vec![(
-        meta::FILE.to_owned(),
-        fill(template!("extension-meta.json")),
-    )];
+    let metadata = fill(template!("extension-meta.json"));
+    let version = serde_json::from_str::<serde_json::Value>(&metadata)
+        .ok()
+        .and_then(|fields| fields["version"].as_str().map(str::to_owned))
+        .expect("the template's extension metadata has a version");
+    let build = match lang {
+        Lang::C => template!("c/build.md"),
+        Lang::Rust => template!("rust/build.md"),
+    };
+    let readme = fill(&template!("README.md").replace("{{build}}", build))
+        .replace("{{build_command}}", lang.build_command())
+        .replace("{{version}}", &version);
+    let mut files = vec![
+        (README.to_owned(), readme),
+        (meta::FILE.to_owned(), metadata),
+    ];
     match lang {
         Lang::C => {
             files.push(("Makefile".into(), fill(template!("c/Makefile"))));
@@ -119,29 +134,29 @@ pub fn new(parent: &Path, name: &str, lang: Lang) -> Result<PathBuf, String> {
 
     let dir = parent.join(name);
     fs::create_dir(&dir).map_err(|error| match error.kind() {
-        io::ErrorKind::AlreadyExists => format!("{} already exists.", dir.display()),
-        _ => format!("Can't make {}: {error}.", dir.display()),
+        io::ErrorKind::AlreadyExists => format!("{name} already exists."),
+        _ => format!("Can't create {name}: {error}."),
     })?;
+    let mut written = Vec::new();
     for (file, text) in files {
-        write(&dir.join(file), text.as_bytes())?;
+        write(&dir.join(&file), text.as_bytes())?;
+        written.push(file);
     }
-    Ok(dir)
+    Ok(written)
 }
 
-/// Replaces the WASM API headers of the C project in `dir` with this
-/// airfrog-ext's. Returns their paths in the project.
+/// Updates the WASM API headers of the C project in `dir`. Returns their
+/// paths in the project.
 pub fn api(dir: &Path) -> Result<Vec<String>, String> {
     let include = dir.join(INCLUDE);
     if !include.join(HEADERS[0].0).is_file() {
         return Err(if dir.join("Cargo.toml").is_file() {
             format!(
-                "{} is a Rust project. Update its airfrog-ext-api version in Cargo.toml. This airfrog-ext's is {API_VERSION}.",
-                dir.display()
+                "This is a Rust project. Update airfrog-ext-api in Cargo.toml to {API_VERSION}."
             )
         } else {
             format!(
-                "{} doesn't contain {INCLUDE}/{}. Use airfrog-ext api in a C project's directory.",
-                dir.display(),
+                "This directory doesn't contain {INCLUDE}/{}. Use airfrog-ext api in a C project's directory.",
                 HEADERS[0].0
             )
         });

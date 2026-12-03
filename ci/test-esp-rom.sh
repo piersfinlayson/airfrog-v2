@@ -23,11 +23,12 @@ export IDF_PYTHON_CHECK_CONSTRAINTS=no
 python_bin="$("${SCRIPT_DIR}/install-python.sh" "${INSTALL_DIR}")"
 export PATH="${python_bin}:${PATH}"
 idf_dir="$("${SCRIPT_DIR}/install-esp-idf.sh" "${INSTALL_DIR}")"
-"${python_bin}/python3" "${idf_dir}/tools/idf_tools.py" install qemu-riscv32 >&2
+qemu_bin="$("${SCRIPT_DIR}/install-qemu.sh" "${INSTALL_DIR}")"
 # export.sh reads unset variables.
 set +u
 . "${idf_dir}/export.sh" >/dev/null
 set -u
+export PATH="${qemu_bin}:${PATH}"
 
 (cd "${ROOT}/rust" && cargo build -q --release -p airfrog-cli --example esp_rom)
 driver="${CARGO_TARGET_DIR:-${ROOT}/rust/target}/release/examples/esp_rom"

@@ -2,26 +2,24 @@
 //
 // MIT License
 
-//! Airfrog Extension WASM API for Rust.
+//! The WASM API for [Airfrog](https://airfrog.org) extensions written in Rust.
+//! See [airfrog-extensions](https://github.com/piersfinlayson/airfrog-extensions)
+//! for writing an extension.
 //!
-//! An extension module is a type that implements [`Module`], passed to
-//! [`main!`]. Airfrog calls [`Module::start`] once when it starts the module.
-//! After that, the module runs only when Airfrog calls one of the other
-//! `Module` methods.
+//! A module is a type that implements [`Module`], passed to [`main!`].
+//! [`Module::start`] is called once. After that the module runs only when one
+//! of the other `Module` methods is called.
 //!
-//! A function that starts an operation takes a `tag` and returns immediately.
-//! Airfrog later passes the result with that tag to [`Module::done`]. Every
-//! timer and socket event goes to [`Module::timer`] or [`Module::socket`]
-//! instead. If the function fails, the result is not passed.
+//! A function that starts an operation returns at once. Its result is passed to
+//! [`Module::done`] with the function's `tag`. If the function fails, its
+//! result isn't passed. Timer and socket events are passed to
+//! [`Module::timer`] and [`Module::socket`].
 //!
-//! Only one callback runs at a time, across all modules. Each must return
-//! within 100 ms. Airfrog terminates a callback that runs longer, and stops
-//! the module.
+//! One callback runs at a time, across all modules. A callback that runs for
+//! more than 100 ms is terminated and its module stopped.
 //!
-//! Airfrog stops a module automatically when there are no running timers,
-//! open sockets, registered event handlers or outstanding operations.
-//!
-//! The crate doesn't use a heap.
+//! A module is stopped when it doesn't have a timer, socket, event handler or
+//! operation in progress.
 
 #![no_std]
 

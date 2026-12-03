@@ -6,7 +6,7 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use airfrog_ext::meta::Metadata;
@@ -52,6 +52,12 @@ fn files(dir: &Path) -> Vec<String> {
     files
 }
 
+/// A new project's directory.
+fn new(parent: &Path, name: &str, lang: Lang) -> PathBuf {
+    project::new(parent, name, lang).unwrap();
+    parent.join(name)
+}
+
 fn metadata(dir: &Path) -> Metadata {
     Metadata::parse(fs::read(dir.join("extension-meta.json")).unwrap()).unwrap()
 }
@@ -59,12 +65,25 @@ fn metadata(dir: &Path) -> Metadata {
 #[test]
 fn a_c_project_contains_the_headers_from_their_folders() {
     let parent = TempDir::new().unwrap();
-    let dir = project::new(parent.path(), "watchdog", Lang::C).unwrap();
-    assert_eq!(dir, parent.path().join("watchdog"));
+    let written = project::new(parent.path(), "watchdog", Lang::C).unwrap();
+    assert_eq!(
+        written,
+        [
+            "README.md",
+            "extension-meta.json",
+            "Makefile",
+            "src/main.c",
+            "include/airfrog_ext.h",
+            "include/airfrog_ext_impl.h",
+            "include/airfrog_awp.h",
+        ]
+    );
+    let dir = parent.path().join("watchdog");
     assert_eq!(
         files(&dir),
         [
             "Makefile",
+            "README.md",
             "extension-meta.json",
             "include/airfrog_awp.h",
             "include/airfrog_ext.h",
@@ -98,12 +117,24 @@ fn a_c_project_contains_the_headers_from_their_folders() {
 #[test]
 fn a_rust_project_depends_on_this_airfrog_ext_api() {
     let parent = TempDir::new().unwrap();
-    let dir = project::new(parent.path(), "my-watchdog", Lang::Rust).unwrap();
+    let written = project::new(parent.path(), "my-watchdog", Lang::Rust).unwrap();
+    assert_eq!(
+        written,
+        [
+            "README.md",
+            "extension-meta.json",
+            "Cargo.toml",
+            ".cargo/config.toml",
+            "src/lib.rs"
+        ]
+    );
+    let dir = parent.path().join("my-watchdog");
     assert_eq!(
         files(&dir),
         [
             ".cargo/config.toml",
             "Cargo.toml",
+            "README.md",
             "extension-meta.json",
             "src/lib.rs"
         ]
@@ -142,12 +173,17 @@ fn a_rust_project_depends_on_this_airfrog_ext_api() {
 #[test]
 fn a_project_needs_a_valid_new_name() {
     let parent = TempDir::new().unwrap();
-    assert!(project::new(parent.path(), "My_Ext", Lang::C).is_err());
+    assert_eq!(
+        project::new(parent.path(), "My_Ext", Lang::C).unwrap_err(),
+        "Extension name must be 1 to 32 lowercase letters, digits and hyphens, not starting or ending with a hyphen."
+    );
     project::new(parent.path(), "hello", Lang::C).unwrap();
     assert_eq!(
         project::new(parent.path(), "hello", Lang::Rust).unwrap_err(),
-        format!("{} already exists.", parent.path().join("hello").display())
+        "hello already exists."
     );
+    let error = project::new(&parent.path().join("missing"), "hello", Lang::C).unwrap_err();
+    assert!(error.starts_with("Can't create hello: "), "{error}");
     assert!(!parent.path().join("My_Ext").exists());
     assert!(!parent.path().join("hello/Cargo.toml").exists());
 }
@@ -155,7 +191,7 @@ fn a_project_needs_a_valid_new_name() {
 #[test]
 fn api_replaces_a_c_projects_headers() {
     let parent = TempDir::new().unwrap();
-    let dir = project::new(parent.path(), "hello", Lang::C).unwrap();
+    let dir = new(parent.path(), "hello", Lang::C);
     for (file, _) in HEADERS {
         fs::write(dir.join("include").join(file), "old").unwrap();
     }
@@ -179,22 +215,109 @@ fn api_replaces_a_c_projects_headers() {
 #[test]
 fn api_fails_outside_a_c_project() {
     let parent = TempDir::new().unwrap();
-    let dir = project::new(parent.path(), "hello", Lang::Rust).unwrap();
+    let dir = new(parent.path(), "hello", Lang::Rust);
     assert_eq!(
         project::api(&dir).unwrap_err(),
-        format!(
-            "{} is a Rust project. Update its airfrog-ext-api version in Cargo.toml. This airfrog-ext's is {API_VERSION}.",
-            dir.display()
-        )
+        format!("This is a Rust project. Update airfrog-ext-api in Cargo.toml to {API_VERSION}.")
     );
     assert_eq!(
         project::api(parent.path()).unwrap_err(),
-        format!(
-            "{} doesn't contain include/airfrog_ext.h. Use airfrog-ext api in a C project's directory.",
-            parent.path().display()
-        )
+        "This directory doesn't contain include/airfrog_ext.h. Use airfrog-ext api in a C project's directory."
     );
     assert!(!dir.join("include").exists());
+}
+
+/// `new`'s README, with the build section of each language.
+#[test]
+fn a_new_projects_readme() {
+    let readme = |build: &str| {
+        format!(
+            "# watchdog
+
+See https://github.com/piersfinlayson/airfrog-extensions/blob/main/DEVELOPING.md to develop the extension.
+
+## Build
+
+{build}
+## Package
+
+Requires wamrc. See https://github.com/piersfinlayson/airfrog-v2/blob/main/rust/airfrog-ext/README.md.
+
+```
+airfrog-ext package
+```
+
+This creates watchdog-0.1.0.afx.
+
+## Install
+
+```
+airfrog extension install --file watchdog-0.1.0.afx
+```
+
+An .afx file can only be installed over serial or the Airfrog Access Point started with the recovery button.
+
+## Publish
+
+See https://github.com/piersfinlayson/airfrog-extensions/blob/main/CONTRIBUTIONS.md.
+"
+        )
+    };
+    for (lang, build) in [
+        (
+            Lang::C,
+            "Requires wasi-sdk.
+
+```
+make WASI_SDK=DIR
+```
+
+DIR is the wasi-sdk directory.
+",
+        ),
+        (
+            Lang::Rust,
+            "Requires the wasm32-unknown-unknown target.
+
+```
+rustup target add wasm32-unknown-unknown
+cargo build --release
+```
+",
+        ),
+    ] {
+        let parent = TempDir::new().unwrap();
+        let dir = new(parent.path(), "watchdog", lang);
+        assert_eq!(
+            fs::read_to_string(dir.join("README.md")).unwrap(),
+            readme(build),
+            "{lang:?}"
+        );
+    }
+}
+
+/// `new`'s and `api`'s output.
+#[test]
+fn new_and_api_list_the_files() {
+    let parent = TempDir::new().unwrap();
+    let run = |dir: &Path, args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_airfrog-ext"))
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(
+        run(parent.path(), &["new", "watchdog", "--lang", "rust"]),
+        "Created watchdog:\n  README.md\n  extension-meta.json\n  Cargo.toml\n  .cargo/config.toml\n  src/lib.rs\nSee watchdog/README.md.\n"
+    );
+    run(parent.path(), &["new", "hello", "--lang", "c"]);
+    assert_eq!(
+        run(&parent.path().join("hello"), &["api"]),
+        "Updated:\n  include/airfrog_ext.h\n  include/airfrog_ext_impl.h\n  include/airfrog_awp.h\n"
+    );
 }
 
 /// A wamrc that writes "aot" as the compiled module.
@@ -248,13 +371,13 @@ fn build(dir: &Path, lang: Lang, wasi_sdk: &str) {
     assert!(status.success(), "{command}");
 }
 
-/// Builds a new Rust project with the command `new` displays and packages
-/// it. Cargo configuration in the directory above uses airfrog-ext-api from
+/// Builds a new Rust project with the command its README displays and
+/// packages it. Cargo configuration in the directory above uses airfrog-ext-api from
 /// this tree in place of crates.io's.
 #[test]
 fn a_new_rust_project_builds_and_packages() {
     let parent = TempDir::new().unwrap();
-    let dir = project::new(parent.path(), "hello", Lang::Rust).unwrap();
+    let dir = new(parent.path(), "hello", Lang::Rust);
     let api = Path::new(V2).join("rust/airfrog-ext-api");
     fs::create_dir(parent.path().join(".cargo")).unwrap();
     fs::write(
@@ -274,13 +397,13 @@ fn a_new_rust_project_builds_and_packages() {
     assert_eq!(package::read(&path).unwrap().1, Some(wasm));
 }
 
-/// Builds a new C project with the command `new` displays, with the clang in
+/// Builds a new C project with the command its README displays, with the clang in
 /// WASI_SDK/bin, and packages it.
 #[test]
 #[ignore = "requires WASI_SDK, a directory with bin/clang and bin/wasm-ld for wasm32"]
 fn a_new_c_project_builds_and_packages() {
     let parent = TempDir::new().unwrap();
-    let dir = project::new(parent.path(), "hello", Lang::C).unwrap();
+    let dir = new(parent.path(), "hello", Lang::C);
     build(&dir, Lang::C, &std::env::var("WASI_SDK").unwrap());
     let wasm = fs::read(dir.join("build/hello.wasm")).unwrap();
     module::check(&wasm).unwrap();

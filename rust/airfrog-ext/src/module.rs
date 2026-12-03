@@ -71,45 +71,45 @@ pub fn check(wasm: &[u8]) -> Result<Module, String> {
     if wasm.len() as u64 > WASM_MAX {
         return Err(too_large(wasm.len() as u64));
     }
-    let parts = parse(wasm).map_err(|e| format!("The WASM module isn't valid: {e}."))?;
+    let parts = parse(wasm).map_err(|e| format!("Invalid WASM module ({}).", crate::detail(&e)))?;
     if parts.component {
-        return Err("The WASM module is a component. Build a core module.".into());
+        return Err("The WASM module must be a core module not a component.".into());
     }
     if let Some((module, name)) = parts.imports.iter().find(|(m, _)| *m != IMPORT_MODULE) {
         return Err(format!(
-            "The WASM module imports {name} from {module}. A module imports only from {IMPORT_MODULE}."
+            "The WASM module imports {name} from {module}. It must only import from {IMPORT_MODULE}."
         ));
     }
     if let Some((name, params)) = parts.mistyped_export() {
         let params = match params {
-            0 => "without parameters".to_string(),
-            n => format!("with {n} i32 parameters"),
+            0 => "no parameters".to_string(),
+            n => format!("{n} i32 parameters"),
         };
         return Err(format!(
-            "The WASM module exports {name} with another type. Airfrog calls it {params} and without a result."
+            "The WASM module's {name} must take {params} and return nothing."
         ));
     }
     if let Some(name) = parts.allocator() {
-        return Err(format!(
-            "The WASM module exports {name}. WAMR would use it to manage the memory of the data Airfrog passes to callbacks."
-        ));
+        return Err(format!("The WASM module must not export {name}."));
     }
     if parts.memories.iter().any(|m| m.memory64) {
-        return Err("The WASM module's memory is 64-bit. Build it with 32-bit memory.".into());
+        return Err("The WASM module's memory must be 32-bit.".into());
     }
     if parts
         .memories
         .iter()
         .any(|m| m.maximum.is_none_or(|max| max > m.initial))
     {
-        return Err("The WASM module's memory can grow. Link it with --max-memory equal to --initial-memory.".into());
+        return Err("The WASM module's memory must not grow. Link it with --max-memory equal to --initial-memory.".into());
     }
     if parts
         .tables
         .iter()
         .any(|t| t.maximum.is_none_or(|max| max > t.initial))
     {
-        return Err("The WASM module's table can grow. Link it without --growable-table.".into());
+        return Err(
+            "The WASM module's table must not grow. Link it without --growable-table.".into(),
+        );
     }
     let memory = parts.memory().ok_or_else(over_limit)?;
     if let Some(&(start, len)) = parts

@@ -2,8 +2,7 @@
 //
 // MIT License
 
-//! Airfrog firmware images and extension images. `README.md` lists the
-//! checks.
+//! Airfrog firmware images and extension images.
 
 use crate::models::{
     EXT_IMAGE_HEAD, EXT_IMAGE_MAGIC, EXT_IMAGE_MAGIC_OFFSET, EXT_IMAGE_METADATA_LEN_OFFSET,

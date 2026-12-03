@@ -2,24 +2,14 @@
 //
 // MIT License
 
-//! A fake Airfrog for tests of Airfrog WebSocket Protocol (AWP) clients,
-//! built from `airfrog-v2/docs/websocket-protocol.md`.
+//! A fake Airfrog for testing Airfrog WebSocket Protocol clients.
 //!
-//! The fake doesn't share code with airfrog-client.  It checks each message
-//! it receives as Airfrog would and closes the connection on a breach, with
-//! the close code recorded.  It checks the client against this crate's
-//! reading of AWP, not against Airfrog.
+//! It checks each message it receives as Airfrog does, and closes the
+//! connection on an invalid one. Over each [`Config::interface`] it permits the
+//! requests Airfrog does.
 //!
-//! [`Config::interface`] is how the client is connected, which HELLO reports.
-//! Over each interface the fake allows the requests Airfrog does: unsigned
-//! and older firmware, unsigned extensions, turning recovery on,
-//! SET_WIFI_STA without a password, SET_PASSWORD before LOGIN and
-//! SET_WIFI_AP, each failing elsewhere with NOT_PERMITTED.  It checks image
-//! signatures against [`Device::release_keys`].
-//!
-//! The target is a PICOBOOT device with flash and RAM that executes READ,
-//! WRITE, FLASH_ERASE, REBOOT and REBOOT2.  Any other IN command returns
-//! zeros and any other command succeeds.
+//! Its target is a PICOBOOT device with flash and RAM that executes READ, WRITE,
+//! FLASH_ERASE, REBOOT and REBOOT2.
 
 /// The AWP constants the fake uses.
 pub use airfrog_ext_api::awp;

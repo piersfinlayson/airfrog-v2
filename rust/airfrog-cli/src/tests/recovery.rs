@@ -353,7 +353,7 @@ fn each_error_code_has_its_reason() {
         (layout::RESULT_HEADER_INVALID, "request header not valid"),
         (
             layout::ONEROM_NOT_ACKNOWLEDGED,
-            "no response from Airfrog. Its recovery setting may be off, or an earlier erase may have run and turned it off",
+            "no response from Airfrog. Check Airfrog recovery is enabled",
         ),
         (layout::ONEROM_NOT_READ, "Airfrog didn't read the request"),
         (

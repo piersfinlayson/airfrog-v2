@@ -494,6 +494,9 @@ def restart_tests(serial):
 def main():
     serial = SerialClient(SERIAL_PORT)
     check(serial.seen(SLOT_0, 0, 60), "the commissioned firmware boots from ota_0")
+    # The UART driver empties the UART's receive buffer as Airfrog starts, so
+    # a request sent before then is lost.
+    serial.hello(30)
     t, p = serial.command(qemu_ws.s.CMD_GET_FW_INFO)
     check(p is not None and p[12:44] == sha(APP), "GET_FW_INFO's sha256 over serial is the commissioned app's")
     serial_tests(serial)

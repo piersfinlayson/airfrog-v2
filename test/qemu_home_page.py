@@ -499,8 +499,8 @@ def main():
         check(button == "Update to v9.9.9 (1a2b3c4d)",
               f"a full user interface that requires newer firmware opens System with the release offered: {button}")
         for firmware, words in (("missing", "Download failed (HTTP 404)."),
-                                ("signature", "Release list signature invalid."),
-                                ("type", "Invalid release list.")):
+                                ("signature", "Invalid firmware manifest signature."),
+                                ("type", "Invalid firmware manifest.")):
             publish(8, min_home_page=2, firmware=firmware)
             got = load(cdp) or ""
             note = cdp.wait(f"(t => t && t.includes('Latest release unknown.') && t)({version})") or ""

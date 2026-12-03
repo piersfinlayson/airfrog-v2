@@ -2,7 +2,8 @@
 //
 // MIT License
 
-//! Airfrog's signing server. `README.md` specifies its interface and setup.
+//! Signs Airfrog manifests, firmware images and extension images with the
+//! release key. Its interface and setup are in `README.md`.
 
 pub mod http;
 pub mod image;

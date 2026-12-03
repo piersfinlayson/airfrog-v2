@@ -435,8 +435,9 @@ pub mod text {
             format!("AP mode: {state}")
         }
         pub const CONNECTED_DEVICES: &str = "Connected devices";
-        pub const STOPPED: &str = "AP mode stopped.";
-        pub const NOT_JOINED: &str = "AP mode remains active until Airfrog joins a network.";
+        pub const STOPPED: &str = "Airfrog Access Point disabled.";
+        pub const NOT_JOINED: &str =
+            "The Airfrog Access Point remains enabled until Airfrog joins a network.";
         pub const PASSWORD_PROMPT: &str = "Airfrog Access Point password: ";
         pub const CONFIRM_PROMPT: &str = "Confirm Airfrog Access Point password: ";
         pub const PASSWORD_REQUIRED: &str =
@@ -512,7 +513,7 @@ pub mod text {
         pub const TOO_MANY: &str = "Too many authorised websites. Maximum 8.";
         pub fn invalid(website: &str) -> String {
             format!(
-                "Invalid website {website}. Use a host name or IP address with optional http(s):// and :port."
+                "Website {website} must be a host name or IP address with optional http(s):// and :port."
             )
         }
     }
@@ -610,7 +611,7 @@ pub mod text {
         pub const NOT_READABLE: &str = "Target memory not readable over SWD.";
         pub const NOT_WRITABLE_AT: &str = "Target memory at that address not writable.";
         pub const NOT_WRITABLE: &str = "Target memory not writable over SWD.";
-        pub const INVALID_HEX: &str = "Data not an even number of hex digits.";
+        pub const INVALID_HEX: &str = "Data must be an even number of hex digits.";
         pub const NO_DATA: &str = "Nothing to write.";
         pub fn wrote(bytes: usize, address: &str) -> String {
             if bytes == 1 {
@@ -692,7 +693,7 @@ pub mod text {
         pub const PROGRAMMING: &str = "Programming device - DO NOT DISCONNECT";
         pub const CONNECTING: &str = "Connecting to Airfrog...";
         pub const SUCCEEDED: &str = "Commissioning succeeded";
-        pub const USE_AP_MODE: &str = "  Use AP mode to set up Airfrog.";
+        pub const USE_AP_MODE: &str = "  Use the Airfrog Access Point to set up Airfrog.";
         pub const FAILED_NO_RESPONSE: &str = "Commissioning failed: no response from Airfrog";
         /// Before the end of the log.
         pub const LOG: &str = "Airfrog log:";
@@ -719,7 +720,7 @@ pub mod text {
         pub fn verify_failed(offset: &str) -> String {
             format!("Flash verification failed at offset {offset}")
         }
-        pub const INVALID_FILES: &str = "Invalid release list.";
+        pub const INVALID_FILES: &str = "Internal error (invalid firmware layout).";
         /// With --verbose.
         pub fn erasing(from: &str, to: &str) -> String {
             format!("Erasing {from} to {to}")
@@ -886,7 +887,8 @@ pub mod text {
         pub const READY_REINSTALL: &str = "Ready to reinstall - power cycle One ROM to start";
         pub const READY_ERASE: &str = "Ready to erase settings - power cycle One ROM to start";
         pub const REINSTALLED: &str = "Reinstall succeeded";
-        pub const ERASED: &str = "Erase succeeded\n  Use AP mode to set up Airfrog again.";
+        pub const ERASED: &str =
+            "Erase succeeded\n  Use the Airfrog Access Point to set up Airfrog.";
         pub fn reinstall_failed(reason: &str) -> String {
             format!("Reinstall failed: {reason}")
         }
@@ -903,7 +905,7 @@ pub mod text {
         pub const ERASE_FAILED_REASON: &str = "Airfrog flash erase failed";
         pub const HEADER_INVALID: &str = "request header not valid";
         pub const NOT_ACKNOWLEDGED: &str =
-            "no response from Airfrog. Its recovery setting may be off, or an earlier erase may have run and turned it off";
+            "no response from Airfrog. Check Airfrog recovery is enabled";
         pub const NOT_READ: &str = "Airfrog didn't read the request";
         pub const STOPPED: &str = "Airfrog stopped before writing a result";
         pub fn unknown_code(code: u32) -> String {
@@ -963,6 +965,6 @@ pub mod text {
         pub fn too_many(max: u16) -> String {
             format!("Colours not set: Airfrog supports at most {max} LEDs.")
         }
-        pub const NO_SPACE: &str = "Colours not set: Airfrog's settings storage is full.";
+        pub const NO_SPACE: &str = "Colours not set: Airfrog settings storage full.";
     }
 }

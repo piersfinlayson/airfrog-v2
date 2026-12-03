@@ -195,6 +195,72 @@ fn invalid_metadata_is_refused() {
     }
 }
 
+#[test]
+fn a_metadata_failure_states_the_field() {
+    let good = metadata();
+    for (value, failure) in [
+        (
+            with(&good, "author", json!("")),
+            "The author field in extension-meta.json is empty.",
+        ),
+        (
+            with(&good, "build_output", json!("")),
+            "The build_output field in extension-meta.json is empty.",
+        ),
+        (
+            with(&good, "firmware", json!(["ONE_ROM", "ONE_ROM"])),
+            "extension-meta.json lists target firmware ONE_ROM twice.",
+        ),
+        (
+            with(&good, "source", json!("github.com/ada/hello")),
+            "The source field in extension-meta.json must be an https:// address.",
+        ),
+        (
+            with(&good, "ui", json!("http://example.org")),
+            "The ui field in extension-meta.json must be an https:// address, http://127.0.0.1 or http://localhost.",
+        ),
+        (
+            with(&good, "name", json!("My Ext")),
+            "Extension name must be 1 to 32 lowercase letters, digits and hyphens, not starting or ending with a hyphen.",
+        ),
+        (
+            with(&good, "version", json!("1.0")),
+            "The version field in extension-meta.json must be a semantic version, for example 1.0.0.",
+        ),
+        (
+            with(&good, "description", json!("two\nlines")),
+            "The description field in extension-meta.json must be a single line.",
+        ),
+        (
+            with(&good, "firmware", json!(["onerom"])),
+            "extension-meta.json lists unknown target firmware onerom. It must be ONE_ROM or ONE_ROM_LAB.",
+        ),
+        (
+            with(&good, "contact", json!("x")),
+            "The contact field in extension-meta.json must be an email address or URL.",
+        ),
+    ] {
+        assert_eq!(parse(&value).unwrap_err(), failure, "{value}");
+    }
+    // `with` removes a field set to null.
+    let neither = with(&good, "ui", Value::Null);
+    assert_eq!(
+        parse(&neither).unwrap_err(),
+        "extension-meta.json must have either a ui or build_output field."
+    );
+}
+
+#[test]
+fn a_list_that_isnt_valid_isnt_opened() {
+    let dir = repository();
+    fs::write(dir.path().join("manifest.json"), "{").unwrap();
+    let error = Repository::open(dir.path()).map(|_| ()).unwrap_err();
+    assert!(
+        error.starts_with("Invalid extensions manifest (") && error.ends_with(")."),
+        "{error}"
+    );
+}
+
 /// `build_output` and `ui` are absent or text. Null fails.
 #[test]
 fn a_null_build_output_or_ui_is_refused() {
@@ -528,7 +594,7 @@ fn depublish_marks_the_extension() {
     let mut repository = Repository::open(dir.path()).unwrap();
     assert_eq!(
         repository.depublish("other").unwrap_err(),
-        "other isn't in the signed list."
+        "other isn't in the extensions manifest."
     );
     repository.depublish("hello").unwrap();
     assert_eq!(
