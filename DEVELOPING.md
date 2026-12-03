@@ -28,6 +28,15 @@ brew install openssl@3
 export PATH="$(brew --prefix openssl@3)/bin:$PATH"
 ```
 
+## Branches
+
+CI in airfrog-v2, airfrog-site and the airfrog-ext repositories checks out the
+other Airfrog repositories at the branch with its own branch's name, or at main
+when they don't have one. Work on a change across repositories in branches
+with the same name. one-rom-site isn't branched. Its CI uses the branch in its
+`airfrog/extensions/one-rom/tests/airfrog-branch`, which is set back to `main`
+once those branches are merged.
+
 ## Make a developer key
 
 ```bash
