@@ -76,7 +76,10 @@ def other_model(model):
 
 SERIAL_PORT = int(sys.argv[2]) if __name__ == "__main__" else None
 RESTARTED = sys.argv[3:] == ["--restarted"]
-HOST = "airfrog"
+IP = "10.0.2.15"
+# Airfrog's hostname, airfrog-xxxx from its MAC address. find_host() reads it.
+# Until then a Client uses IP as Host.
+HOST = None
 
 HELLO, LOGIN, TARGET, ERROR, IDENTIFY = s.HELLO, s.LOGIN, s.TARGET, s.ERROR, s.IDENTIFY
 RESPONSE = s.HEADER_RESPONSE
@@ -207,9 +210,9 @@ class Target:
 
 
 class Client:
-    def __init__(self, host=HOST, origin=None, protocol="airfrog-v1", timeout=10):
+    def __init__(self, host=None, origin=None, protocol="airfrog-v1", timeout=10):
         key = base64.b64encode(os.urandom(16)).decode()
-        req = (f"GET /api/ws HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\n"
+        req = (f"GET /api/ws HTTP/1.1\r\nHost: {host or HOST or IP}\r\nUpgrade: websocket\r\n"
                f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
                f"Sec-WebSocket-Version: 13\r\n")
         if protocol:
@@ -342,6 +345,16 @@ def error_of(t, p):
 
 def text(b):
     return struct.pack("<H", len(b)) + b
+
+
+def texts_of(p):
+    """The Text fields filling p."""
+    out, pos = [], 0
+    while pos < len(p):
+        n, = struct.unpack("<H", p[pos:pos + 2])
+        out.append(p[pos + 2:pos + 2 + n].decode())
+        pos += 2 + n
+    return out
 
 
 def boards_of(p):
@@ -1163,6 +1176,8 @@ def module_tests():
     check(result_of(t, p) == ERR_OUT_OF_RANGE, "GET_EXTENSION_METADATA of an unknown name is OUT_OF_RANGE")
     t, p = ext_cmd(c, b"g" + struct.pack("<H", SET_HOSTNAME) + text(b"frog"))
     check(result_of(t, p) == ERR_OUT_OF_RANGE, "afx_airfrog_get() SET_HOSTNAME is OUT_OF_RANGE")
+    t, p = ext_cmd(c, b"g" + struct.pack("<H", LOOKUP_HOSTNAME) + text(b"frog"))
+    check(result_of(t, p) == ERR_OUT_OF_RANGE, "afx_airfrog_get() LOOKUP_HOSTNAME is OUT_OF_RANGE")
 
     # Timers, uptime, random numbers and the log
     t, p = ext_cmd(c, b"T" + struct.pack("<I", 10))
@@ -2135,6 +2150,7 @@ def module_led_tests(c):
 
 def restarted():
     check(wait_for_server(), "Airfrog's home page is served after the restart")
+    find_host()
     led_restarted()
     c = opened(Client())
     check(module_state(c, b"qemu-module") == (RUNNING, 0), "qemu-module is started at Airfrog's start")
@@ -2442,7 +2458,7 @@ def wait_for_server():
     deadline = time.time() + 60
     while time.time() < deadline:
         try:
-            if status_of(f"GET / HTTP/1.1\r\nHost: {HOST}\r\n\r\n") == 200:
+            if status_of(f"GET / HTTP/1.1\r\nHost: {IP}\r\n\r\n") == 200:
                 return True
         except OSError:
             pass
@@ -2450,12 +2466,24 @@ def wait_for_server():
     return False
 
 
+def find_host():
+    """Reads Airfrog's hostname with its IPv4 address as Host."""
+    global HOST
+    c = opened(Client(host=IP))
+    t, p = c.command(GET_HOSTNAME)
+    HOST = texts_of(p)[0]
+    c.sock.close()
+
+
 def main():
     check(wait_for_server(), "Airfrog's home page is served")
+    find_host()
+    check(re.fullmatch("airfrog-[0-9a-f]{4}", HOST) is not None,
+          f"the default hostname is airfrog- and 4 hex digits ({HOST})")
     first = first_rgb()
 
     # Host and Origin
-    check(status_of(f"GET / HTTP/1.1\r\nHost: {HOST}.local:80\r\n\r\n") == 200, "Host airfrog.local:80")
+    check(status_of(f"GET / HTTP/1.1\r\nHost: {HOST}.local:80\r\n\r\n") == 200, f"Host {HOST}.local:80")
     check(status_of("GET / HTTP/1.1\r\nHost: 10.0.2.15\r\n\r\n") == 200, "Host the IPv4 address")
     check(status_of("GET / HTTP/1.1\r\nHost: 10.0.2.16\r\n\r\n") == 421, "421 for another IPv4 address")
     check(status_of("GET /logo.png HTTP/1.1\r\nHost: evil.example\r\n\r\n") == 421, "421 for another Host")
@@ -2550,7 +2578,12 @@ def main():
     t, p = c.command(GET_WIFI_AP)
     check(t == AIRFROG_CMD and len(p) >= 26 and p[:2] == b"\0\0", "GET_WIFI_AP, off in QEMU")
     t, p = c.command(GET_HOSTNAME)
-    check(t == AIRFROG_CMD and p == text(b"airfrog"), "GET_HOSTNAME")
+    check(t == AIRFROG_CMD and p == text(HOST.encode()) * 2,
+          "GET_HOSTNAME: the hostname in use and the configured hostname, both the default")
+    t, p = c.command(LOOKUP_HOSTNAME, text(b"frog"))
+    check(t == AIRFROG_CMD and p == bytes(4), "LOOKUP_HOSTNAME without mDNS in QEMU: no device")
+    t, p = c.command(LOOKUP_HOSTNAME, text(b"-frog"))
+    check(error_of(t, p) == OUT_OF_RANGE, "LOOKUP_HOSTNAME of a name starting with a hyphen is OUT_OF_RANGE")
     t, p = c.command(GET_PIN_MAP)
     check(t == AIRFROG_CMD and p == bytes(12), "GET_PIN_MAP without a board")
     t, p = c.command(GET_BOARDS)

@@ -21,7 +21,7 @@
 //! # }
 //! ```
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
@@ -37,14 +37,15 @@ mod target;
 
 pub use command::{
     BOOT_WINDOW_AUTOMATIC, BOOT_WINDOW_MAX, Board, Extension, ExtensionFlags, ExtensionImage,
-    FwInfo, HwInfo, Interface, Network, RESCAN_MIN, RESCAN_THRESHOLD_MAX, Rgb, RgbFlags, ScanState,
-    Security, SetWifiSta, Settings, StaReason, StaState, StaticIp, WasmState, WifiAp, WifiSta,
+    FwInfo, Hostname, HwInfo, Interface, Network, RESCAN_MIN, RESCAN_THRESHOLD_MAX, Rgb, RgbFlags,
+    ScanState, Security, SetWifiSta, Settings, StaReason, StaState, StaticIp, WasmState, WifiAp,
+    WifiSta,
 };
 pub use error::AirfrogError;
 pub use schema::{
-    AUTHORISED_WEBSITE_MAX, AUTHORISED_WEBSITES_MAX, HOST_ALIAS_MAX, HOST_ALIASES_MAX, LABEL_MAX,
-    RELEASE_KEY_LEN, SIGNATURE_LEN, SSID_MAX, SWD_RESPONDED, SWD_SECURE_ACCESS, SWD_SECURE_STATE,
-    WIFI_PASSWORD_MAX, WIFI_PASSWORD_MIN,
+    AUTHORISED_WEBSITE_MAX, AUTHORISED_WEBSITES_MAX, HOST_ALIAS_MAX, HOST_ALIASES_MAX,
+    HOSTNAME_MAX, LABEL_MAX, RELEASE_KEY_LEN, SIGNATURE_LEN, SSID_MAX, SWD_RESPONDED,
+    SWD_SECURE_ACCESS, SWD_SECURE_STATE, WIFI_PASSWORD_MAX, WIFI_PASSWORD_MIN,
 };
 pub use schema::{
     Firmware, IdentifyFlag, IdentifyResult, Operation, PinLevel, Service, StatusLedMode,
@@ -432,11 +433,17 @@ const MDNS_SERVICE: &str = "_http._tcp.local.";
 /// The start of Airfrog's mDNS instance name, in lower case.
 const MDNS_INSTANCE: &str = "airfrog";
 
+/// The TXT item of Airfrog's mDNS service with its configured hostname.
+const MDNS_TXT_HOSTNAME: &str = "hostname";
+
 /// An Airfrog found on the local network.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FoundAirfrog {
-    /// Airfrog's hostname, ending `.local`.
+    /// Airfrog's hostname in use, ending `.local`.
     pub hostname: String,
+    /// The hostname Airfrog advertises as configured, without `.local`.
+    /// None from firmware that doesn't advertise it.
+    pub configured_hostname: Option<String>,
     /// Airfrog's IP address.
     pub address: IpAddr,
 }
@@ -480,6 +487,9 @@ pub fn discover(time: Duration) -> Result<Vec<FoundAirfrog>> {
         if found.iter().all(|f| f.address != address) {
             found.push(FoundAirfrog {
                 hostname: service.host.trim_end_matches('.').to_string(),
+                configured_hostname: service
+                    .get_property_val_str(MDNS_TXT_HOSTNAME)
+                    .map(str::to_string),
                 address,
             });
         }
@@ -490,4 +500,38 @@ pub fn discover(time: Duration) -> Result<Vec<FoundAirfrog>> {
 
     found.sort_by(|a, b| a.hostname.cmp(&b.hostname));
     Ok(found)
+}
+
+/// Looks up `hostname.local` over mDNS, waiting up to `time`. Returns the
+/// device's IPv4 address, or None if no device answers.
+pub fn resolve_hostname(hostname: &str, time: Duration) -> Result<Option<Ipv4Addr>> {
+    use mdns_sd::{HostnameResolutionEvent, ServiceDaemon};
+
+    let mdns = ServiceDaemon::new().map_err(|e| AirfrogError::Discover(e.to_string()))?;
+    let events = mdns
+        .resolve_hostname(&format!("{hostname}.local."), Some(time.as_millis() as u64))
+        .map_err(|e| AirfrogError::Discover(e.to_string()))?;
+
+    let deadline = Instant::now() + time;
+    let mut address = None;
+    while address.is_none() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let Ok(event) = events.recv_timeout(remaining) else {
+            break;
+        };
+        match event {
+            HostnameResolutionEvent::AddressesFound(_, found) => {
+                address = found.iter().find_map(|ip| match ip.to_ip_addr() {
+                    IpAddr::V4(v4) => Some(v4),
+                    IpAddr::V6(_) => None,
+                });
+            }
+            HostnameResolutionEvent::SearchTimeout(_) => break,
+            _ => {}
+        }
+    }
+    if let Err(e) = mdns.shutdown() {
+        debug!("mDNS shutdown failed: {e}");
+    }
+    Ok(address)
 }

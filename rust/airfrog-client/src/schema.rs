@@ -46,7 +46,7 @@ pub const SERIAL_NUMBER_LEN: usize = 16;
 pub const SSID_MAX: usize = 32;
 pub const WIFI_PASSWORD_MIN: usize = 8;
 pub const WIFI_PASSWORD_MAX: usize = 63;
-pub const HOSTNAME_MAX: usize = 63;
+pub const HOSTNAME_MAX: usize = 32;
 pub const HOST_ALIASES_MAX: usize = 4;
 pub const HOST_ALIAS_MAX: usize = 253;
 /// A label of a host alias.
@@ -191,6 +191,7 @@ pub const CMD_SET_STATUS_LED: u16 = 0x26;
 pub const CMD_LOCATE: u16 = 0x27;
 pub const CMD_GET_RGB: u16 = 0x28;
 pub const CMD_SET_RGB: u16 = 0x29;
+pub const CMD_LOOKUP_HOSTNAME: u16 = 0x2A;
 
 // HELLO's flags.
 /// Airfrog has a password.
@@ -754,6 +755,10 @@ pub const SET_WIFI_STA_HEAD: usize = 20;
 pub const SET_PASSWORD_KEY_OFFSET: usize = 0;
 pub const SET_PASSWORD_SALT_OFFSET: usize = 32;
 pub const SET_PASSWORD_LEN: usize = 48;
+
+// LOOKUP_HOSTNAME's response.
+pub const LOOKUP_HOSTNAME_IPV4_OFFSET: usize = 0;
+pub const LOOKUP_HOSTNAME_LEN: usize = 4;
 
 // GET_HOST_ALIASES's response and SET_HOST_ALIASES.
 pub const HOST_ALIASES_COUNT_OFFSET: usize = 0;

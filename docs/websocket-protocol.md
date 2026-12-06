@@ -13,8 +13,8 @@ Airfrog's services.
   Airfrog selects one. The connection fails to open unless the list includes
   `airfrog-v1`.
 - `Host`, without its port and ignoring case, must be one of:
-  - Airfrog's hostname
-  - Airfrog's hostname with `.local`
+  - Airfrog's [hostname in use](#hostname-and-host-aliases)
+  - Airfrog's hostname in use with `.local`
   - the address the client connected to
   - one of Airfrog's [host aliases](#hostname-and-host-aliases)
 - While AP mode is on, any other `Host` gets a 302 redirect to the Airfrog home
@@ -385,6 +385,7 @@ ERROR. An unknown command or a wrong length closes the connection with 4000.
 | 0x27 | LOCATE | Starts the locate pattern on the status LED |
 | 0x28 | GET_RGB | Reads the current RGB LED colours and boot colours |
 | 0x29 | SET_RGB | Sets the RGB LED colours |
+| 0x2A | LOOKUP_HOSTNAME | Looks up the address of another device that uses a hostname |
 
 #### GET_HW_INFO
 
@@ -525,8 +526,12 @@ SET_PASSWORD sets, changes or removes Airfrog's password.
 #### Hostname and host aliases
 
 - The hostname is Airfrog's name on the network. Airfrog sends it to the DHCP
-  server and advertises it over mDNS as `<hostname>.local`. The default is
-  `airfrog`.
+  server and advertises it over mDNS as `<hostname>.local`. The default is the
+  Airfrog Access Point's default name, `airfrog-XXXX`.
+- The hostname in use differs from the configured hostname when another device
+  already uses the configured hostname over mDNS. GET_HOSTNAME returns both.
+- Airfrog's `_http._tcp` mDNS service contains the TXT item
+  `hostname=<configured hostname>`.
 - Host aliases are other names that resolve to Airfrog, for example an entry
   in the router's DNS or a hosts file. Airfrog doesn't advertise them.
 - Both are accepted in `Host`. See [Connection](#connection).
@@ -537,18 +542,29 @@ The request has no fields.
 
 | Offset | Size | Field | Description |
 |---|---|---|---|
-| 0 | variable | hostname | Text |
+| 0 | variable | hostname | Text. The hostname in use |
+| | variable | configured_hostname | Text |
 
 #### SET_HOSTNAME
 
 | Offset | Size | Field | Description |
 |---|---|---|---|
-| 0 | variable | hostname | Text, 1 to 63 bytes: ASCII letters, digits and hyphens, not starting or ending with a hyphen |
+| 0 | variable | hostname | Text, 1 to 32 bytes: ASCII letters, digits and hyphens, not starting or ending with a hyphen |
 
 - The response has no fields.
 - A hostname outside these rules fails with ERROR OUT_OF_RANGE.
 - Airfrog saves the hostname, sends the response, then reconnects to WiFi so
   DHCP and mDNS use the new name. Every connection closes with 4006.
+
+#### LOOKUP_HOSTNAME
+
+The request has SET_HOSTNAME's layout.
+
+| Offset | Size | Field | Description |
+|---|---|---|---|
+| 0 | 4 | ipv4 | Address of another device that uses the hostname over mDNS, network byte order. 0 if none is found |
+
+- A hostname outside SET_HOSTNAME's rules fails with ERROR OUT_OF_RANGE.
 
 #### GET_HOST_ALIASES
 

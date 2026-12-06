@@ -123,15 +123,30 @@ pub(crate) async fn cmd_inspect(ctx: &mut Context<'_>) -> Result<(), Error> {
             text::inspect::FIRMWARE,
             text::inspect::version(&fw.version_text()),
         ),
-        (text::inspect::HOSTNAME, hostname),
+        (
+            text::inspect::HOSTNAME,
+            hostname.configured_hostname.clone(),
+        ),
+    ];
+    let clash = hostname.hostname != hostname.configured_hostname;
+    if clash {
+        rows.push((text::inspect::HOSTNAME_IN_USE, hostname.hostname.clone()));
+    }
+    rows.extend([
         (text::inspect::SERIAL_NUMBER, hw.serial.clone()),
         (text::inspect::MCU, mcu(&hw)),
         (text::inspect::FLASH, size(hw.flash)),
-    ];
+    ]);
     if hw.psram != 0 {
         rows.push((text::inspect::PSRAM, size(hw.psram)));
     }
     block(ctx.console, &text::inspect::name(&name), &rows);
+    if clash {
+        ctx.console.line(&text::inspect::clash(
+            &hostname.configured_hostname,
+            &hostname.hostname,
+        ));
+    }
     Ok(())
 }
 

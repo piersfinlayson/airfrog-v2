@@ -23,7 +23,7 @@ with an ESP32-S3-MINI-1-N4R2.
 | `esp-idf/` | Patches to ESP-IDF |
 | `wamr/` | The pinned WAMR version and its patches |
 
-Building, testing and releasing are in [DEVELOPING.md](DEVELOPING.md).
+Building, testing, releasing and changes across repositories are in [DEVELOPING.md](DEVELOPING.md).
 
 ## Commissioning
 
@@ -51,7 +51,10 @@ Logs are on J2's TX at 115200 baud.
 ## WiFi
 
 Airfrog joins the network stored in its NVS. On a network the Airfrog
-home page is at http://HOSTNAME.local/, http://airfrog.local/ by default.
+home page is at http://HOSTNAME.local/. The default hostname is the Airfrog
+Access Point's default name, `airfrog-XXXX`. When another device uses the
+hostname over mDNS, Airfrog uses ESP-IDF's new name, `HOSTNAME-2`, until it
+restarts, and GET_HOSTNAME returns both.
 
 When Airfrog doesn't have a network stored, or has failed to join it for 10
 minutes, it starts the Airfrog Access Point, a WPA2/WPA3 network named

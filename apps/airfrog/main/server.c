@@ -257,6 +257,17 @@ static af_interface_t session_interface(const session_t *s) {
                                      : AF_INTERFACE_AP;
 }
 
+_Static_assert(WIFI_HOSTNAME_IN_USE_MAX == AF_HOSTNAME_IN_USE_MAX,
+               "The hostname in use has one maximum length");
+
+// The hostname mDNS advertises, or the saved one before mDNS starts or
+// while a change waits to be applied.
+static void hostname_in_use(char *name) {
+    if (!wifi_hostname_in_use(hostname, name)) {
+        strlcpy(name, hostname, WIFI_HOSTNAME_IN_USE_MAX + 1);
+    }
+}
+
 static bool host_ok(httpd_req_t *req, const char *host) {
     char name[HOST_MAX];
     if (host[0] == '[') {
@@ -275,9 +286,11 @@ static bool host_ok(httpd_req_t *req, const char *host) {
     }
     char ip[INET6_ADDRSTRLEN];
     local_ip(httpd_req_to_sockfd(req), ip, sizeof(ip));
-    char local[AF_HOSTNAME_MAX + sizeof(".local")];
-    snprintf(local, sizeof(local), "%s.local", hostname);
-    if (strcasecmp(name, hostname) == 0 || strcasecmp(name, local) == 0 ||
+    char in_use[WIFI_HOSTNAME_IN_USE_MAX + 1];
+    hostname_in_use(in_use);
+    char local[sizeof(in_use) + sizeof(".local")];
+    snprintf(local, sizeof(local), "%s.local", in_use);
+    if (strcasecmp(name, in_use) == 0 || strcasecmp(name, local) == 0 ||
         (ip[0] && strcasecmp(name, ip) == 0)) {
         return true;
     }
@@ -289,9 +302,9 @@ static bool host_ok(httpd_req_t *req, const char *host) {
     return false;
 }
 
-// Checks that Host is Airfrog's hostname, with or without .local, the address
-// the client connected to or a host alias, against DNS rebinding. Returns
-// false when it has responded.
+// Checks that Host is Airfrog's hostname in use, with or without .local, the
+// address the client connected to or a host alias, against DNS rebinding.
+// Returns false when it has responded.
 static bool guard(httpd_req_t *req) {
     char host[HOST_MAX] = "";
     wifi_status_t wifi;
@@ -562,9 +575,15 @@ static bool save_password(void *ctx, const af_password_t *pw) {
     return settings_save_password(pw);
 }
 
-static void get_hostname(void *ctx, char *name) {
+static void get_hostname(void *ctx, char *name, char *configured) {
     (void)ctx;
-    strlcpy(name, hostname, AF_HOSTNAME_MAX + 1);
+    hostname_in_use(name);
+    strlcpy(configured, hostname, AF_HOSTNAME_MAX + 1);
+}
+
+static uint32_t lookup_hostname(void *ctx, const char *name) {
+    (void)ctx;
+    return wifi_lookup_hostname(name);
 }
 
 static bool set_hostname(void *ctx, const char *name) {
@@ -738,6 +757,7 @@ static const af_platform_t platform = {
     .set_wifi_sta = set_wifi_sta,
     .save_password = save_password,
     .get_hostname = get_hostname,
+    .lookup_hostname = lookup_hostname,
     .set_hostname = set_hostname,
     .get_host_aliases = get_host_aliases,
     .set_host_aliases = set_host_aliases,

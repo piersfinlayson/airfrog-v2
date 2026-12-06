@@ -88,7 +88,12 @@ pub struct Device {
     /// The access point's WPA password, which SET_WIFI_AP sets.
     pub ap_password: String,
 
+    /// The configured hostname.
     pub hostname: String,
+    /// The hostname in use when another device uses the configured one.
+    pub hostname_in_use: Option<String>,
+    /// The hostnames other devices use, which LOOKUP_HOSTNAME finds.
+    pub other_hostnames: Vec<(String, Ipv4Addr)>,
     pub host_aliases: Vec<String>,
     pub websites: Vec<String>,
 
@@ -216,6 +221,8 @@ impl Default for Device {
             ap_ssid: "airfrog-1A2B".to_string(),
             ap_password: "airfrogx".to_string(),
             hostname: "airfrog".to_string(),
+            hostname_in_use: None,
+            other_hostnames: Vec::new(),
             host_aliases: Vec::new(),
             websites: Vec::new(),
             board: 0,
@@ -597,21 +604,34 @@ impl Device {
             Command::GET_HOSTNAME => {
                 empty(&r)?;
                 let mut out = Vec::new();
+                text(
+                    &mut out,
+                    self.hostname_in_use.as_ref().unwrap_or(&self.hostname),
+                );
                 text(&mut out, &self.hostname);
                 done(out)
+            }
+            Command::LOOKUP_HOSTNAME => {
+                let name = r.text()?;
+                r.end()?;
+                if !hostname_valid(&name) {
+                    return fail(ErrorCode::OUT_OF_RANGE);
+                }
+                let address = self
+                    .other_hostnames
+                    .iter()
+                    .find(|(n, _)| n.eq_ignore_ascii_case(&name))
+                    .map_or(Ipv4Addr::UNSPECIFIED, |(_, a)| *a);
+                done(address.octets().to_vec())
             }
             Command::SET_HOSTNAME => {
                 let name = r.text()?;
                 r.end()?;
-                let valid = !name.is_empty()
-                    && name.len() <= awp::HOSTNAME_MAX
-                    && !name.starts_with('-')
-                    && !name.ends_with('-')
-                    && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
-                if !valid {
+                if !hostname_valid(&name) {
                     return fail(ErrorCode::OUT_OF_RANGE);
                 }
                 self.hostname = name;
+                self.hostname_in_use = None;
                 Ok((
                     Vec::new(),
                     After::Close(CloseCode::NETWORK_SETTINGS_CHANGED),
@@ -1084,6 +1104,15 @@ pub fn parse_image(image: &[u8]) -> Option<(String, Vec<u8>)> {
     let name = String::from_utf8(image.get(at + 2..at + 2 + len)?.to_vec()).ok()?;
     let metadata = image.get(meta_at..meta_at + meta_len)?.to_vec();
     Some((name, metadata))
+}
+
+/// Whether `name` follows SET_HOSTNAME's rules.
+fn hostname_valid(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= awp::HOSTNAME_MAX
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 /// The Interfaces table of `docs/websocket-protocol.md`: what each interface

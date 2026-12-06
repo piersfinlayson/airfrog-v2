@@ -178,7 +178,12 @@ typedef struct af_platform {
     // Saves the access point's SSID and password.
     bool (*set_wifi_ap)(void *ctx, const char *ssid, const char *password);
     bool (*save_password)(void *ctx, const af_password_t *password);
-    void (*get_hostname)(void *ctx, char *name);
+    // name is the hostname in use and configured the saved one. name holds
+    // AF_HOSTNAME_IN_USE_MAX + 1 bytes and configured AF_HOSTNAME_MAX + 1.
+    void (*get_hostname)(void *ctx, char *name, char *configured);
+    // The IPv4 address, network byte order, of another device that answers
+    // to name.local, or 0.
+    uint32_t (*lookup_hostname)(void *ctx, const char *name);
     // Saves the hostname to use once the response is sent.
     bool (*set_hostname)(void *ctx, const char *name);
     void (*get_host_aliases)(void *ctx, af_host_aliases_t *aliases);
@@ -263,9 +268,13 @@ _Static_assert(AF_COMMAND_REPLY_MAX >=
                    AF_RGB_HEAD + 2u + 2u * AF_RGB_MAX * AF_RGB_COLOUR_LEN,
                "GET_RGB's response fits the reply");
 
-// Whether s is a hostname: 1 to 63 ASCII letters, digits and hyphens, not
+// Whether s is a hostname: 1 to 32 ASCII letters, digits and hyphens, not
 // starting or ending with a hyphen.
 bool af_hostname_valid(const char *s);
+
+// The longest hostname in use: AF_HOSTNAME_MAX with the number mDNS adds
+// after a clash.
+#define AF_HOSTNAME_IN_USE_MAX (AF_HOSTNAME_MAX + 4u)
 
 // Whether s is a host alias: 1 to 253 bytes of dot-separated labels, each 1
 // to 63 ASCII letters, digits and hyphens.

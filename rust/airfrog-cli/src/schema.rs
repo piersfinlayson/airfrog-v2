@@ -245,6 +245,15 @@ pub mod text {
         pub fn row(hostname: &str, address: &str) -> String {
             format!("  {hostname} {address}")
         }
+        /// An Airfrog whose configured hostname another device uses.
+        pub fn clash_row(hostname: &str, address: &str, configured: &str) -> String {
+            format!("  {hostname} {address} ({configured}.local is in use by another device)")
+        }
+        /// With --verbose, under CLASH_ROW, when the configured hostname is found over
+        /// mDNS.
+        pub fn clash_user(configured: &str, address: &str) -> String {
+            format!("    {configured}.local in use by {address}")
+        }
         pub const NONE: &str = "No Airfrogs found.";
     }
 
@@ -254,6 +263,13 @@ pub mod text {
         }
         pub const FIRMWARE: &str = "Firmware";
         pub const HOSTNAME: &str = "Hostname";
+        /// During a clash only.
+        pub const HOSTNAME_IN_USE: &str = "Hostname in use";
+        pub fn clash(configured: &str, name: &str) -> String {
+            format!(
+                "{configured}.local is in use by another device. This Airfrog uses {name}.local until it restarts."
+            )
+        }
         pub const SERIAL_NUMBER: &str = "Serial number";
         pub const MCU: &str = "MCU";
         pub const FLASH: &str = "Flash";
@@ -453,6 +469,12 @@ pub mod text {
     pub mod hostname {
         pub fn changed(name: &str) -> String {
             format!("Hostname changed to {name}.\n  Use --airfrog {name}.local to select it.")
+        }
+        pub fn changed_in_use(name: &str, address: &str) -> String {
+            format!("Hostname {name} saved. {name}.local is in use by {address}.")
+        }
+        pub fn in_use(name: &str, address: &str) -> String {
+            format!("{name}.local is in use by {address}.\n  Use --force to change the hostname.")
         }
     }
 
@@ -845,7 +867,7 @@ pub mod text {
             "--arch all downloads several files.\n  Use --path to specify a directory.";
         pub fn unsupported_platform(platform: &str, arches: &str) -> String {
             format!(
-                "No Airfrog CLI build is published for this platform ({platform}).\n  Published architectures: {arches}\n  Specify one with --arch to download it anyway."
+                "No Airfrog CLI build is published for this platform ({platform}).\n  Published architectures: {arches}\n  Specify an architecture with --arch."
             )
         }
         pub fn unknown_arch(arch: &str, arches: &str) -> String {

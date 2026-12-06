@@ -26,7 +26,6 @@
 
 #include "esp_err.h"
 
-#define WIFI_HOSTNAME "airfrog"
 #define WIFI_AP_PASSWORD "airfrogx"
 #define WIFI_SSID_MAX 32
 #define WIFI_PASSWORD_MAX 63
@@ -50,7 +49,9 @@ typedef enum wifi_fail_reason {
     WIFI_FAIL_OTHER,
 } wifi_fail_reason_t;
 
-#define WIFI_HOSTNAME_MAX 63
+// ESP-IDF's limit for the hostname sent to the DHCP server
+// (ESP_NETIF_HOSTNAME_MAX_SIZE).
+#define WIFI_HOSTNAME_MAX 32
 
 // The station's IPv4 settings. Addresses are in network byte order.
 typedef struct wifi_ipv4 {
@@ -170,6 +171,25 @@ void wifi_ap_apply(void);
 // Uses hostname for DHCP and mDNS, and joins the network again so that
 // DHCP has it.
 esp_err_t wifi_set_hostname(const char *hostname);
+
+// The longest hostname mDNS can use: WIFI_HOSTNAME_MAX with a suffix from
+// clashes.
+#define WIFI_HOSTNAME_IN_USE_MAX (WIFI_HOSTNAME_MAX + 4)
+
+// Copies the hostname mDNS advertises to name, which holds
+// WIFI_HOSTNAME_IN_USE_MAX + 1 bytes. After a clash it differs from
+// configured, the saved hostname, until wifi_set_hostname() or a restart.
+// Returns false without copying when mDNS hasn't started, or when configured
+// isn't yet the hostname wifi_set_hostname() applied.
+bool wifi_hostname_in_use(const char *configured, char *name);
+
+// The IPv4 address, network byte order, of another device that answers to
+// name.local over mDNS within 1 s, or 0. Blocks until then.
+uint32_t wifi_lookup_hostname(const char *name);
+
+// airfrog-XXXX from the access point's MAC address: the default access point
+// SSID and hostname. name holds WIFI_SSID_MAX + 1 bytes.
+void wifi_default_name(char *name);
 
 // While joined, Airfrog scans every interval_s and rejoins when an access
 // point of its network is at least threshold_db stronger than the one joined.

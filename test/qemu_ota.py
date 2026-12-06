@@ -24,7 +24,7 @@ from qemu_ws import (GET_RGB, GET_STATUS_LED, LOCATE, RGB_BOOT, RGB_CURRENT, RGB
                      SET_STATUS_LED, STATUS_AUTO, STATUS_OFF, rgb_of, set_rgb_fields)
 from qemu_ws import (AIRFROG_CMD, CLAIM, ERROR, EXT_BEGIN, EXT_CMD, EXT_FINISH, EXT_WRITE,  # noqa: E402
                      GET_BOARDS, GET_EXTENSION_METADATA, GET_EXTENSIONS, GET_HOSTNAME, GET_SETTINGS, GET_WIFI_STA,
-                     HELLO, HOST, IDENTIFY, NOT_PERMITTED, OUT_OF_RANGE, RELEASE, RESPONSE, RESTART, RESTARTING,
+                     HELLO, IDENTIFY, NOT_PERMITTED, OUT_OF_RANGE, RELEASE, RESPONSE, RESTART, RESTARTING,
                      SERIAL_INTERFACE, SET_HOSTNAME, SET_PASSWORD, SET_SETTINGS, SET_WIFI_AP, SET_WIFI_STA,
                      SETTINGS_DEFAULT, SETTINGS_RECOVERY, SIGNATURE_INVALID, TAB, TARGET, TARGET_CMD, UNSIGNED,
                      Client, Target, ap_client, boards_of, button, check, error_of, ext_begin_fields,
@@ -114,7 +114,7 @@ def serial_tests(serial):
     check(rev == 1 and flags == 0 and max_transfer == 4096 and h[8:24] == bytes(16)
           and iterations == 100000, "HELLO over serial: no password, ns 0")
     t, p = serial.command(GET_HOSTNAME)
-    check(t == AIRFROG_CMD and p == text(HOST.encode()), "GET_HOSTNAME over serial")
+    check(t == AIRFROG_CMD and p == text(qemu_ws.HOST.encode()) * 2, "GET_HOSTNAME over serial")
     t, p = serial.command(GET_BOARDS)
     check(t == AIRFROG_CMD and len(boards_of(p) or []) == 20, "GET_BOARDS over serial")
 
@@ -194,9 +194,9 @@ def serial_tests(serial):
     t, p = serial.command(SET_HOSTNAME, text(b"frog-q"))
     check(t == AIRFROG_CMD, "SET_HOSTNAME over serial")
     t, p = serial.command(GET_HOSTNAME)
-    check(p == text(b"frog-q"), "GET_HOSTNAME over serial has the new name")
+    check(p == text(b"frog-q") * 2, "GET_HOSTNAME over serial has the new name")
     check(Client(host="frog-q").status == 101, "the new hostname is accepted as Host")
-    serial.command(SET_HOSTNAME, text(HOST.encode()))
+    serial.command(SET_HOSTNAME, text(qemu_ws.HOST.encode()))
 
     # An unsigned extension installed over serial stays installed through the
     # restarts in ota_tests() and restart_tests().
@@ -497,6 +497,8 @@ def main():
     # The UART driver empties the UART's receive buffer as Airfrog starts, so
     # a request sent before then is lost.
     serial.hello(30)
+    t, p = serial.command(GET_HOSTNAME)
+    qemu_ws.HOST = qemu_ws.texts_of(p)[0]
     t, p = serial.command(qemu_ws.s.CMD_GET_FW_INFO)
     check(p is not None and p[12:44] == sha(APP), "GET_FW_INFO's sha256 over serial is the commissioned app's")
     serial_tests(serial)

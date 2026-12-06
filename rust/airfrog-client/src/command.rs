@@ -171,6 +171,15 @@ pub struct WifiAp {
     pub ssid: String,
 }
 
+/// GET_HOSTNAME's response.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hostname {
+    /// The hostname in use.  It differs from the configured hostname when
+    /// another device already uses the configured hostname over mDNS.
+    pub hostname: String,
+    pub configured_hostname: String,
+}
+
 /// Static IPv4 settings for SET_WIFI_STA.  An unset gateway or DNS server is
 /// 0.0.0.0.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -581,9 +590,23 @@ impl Airfrog {
     }
 
     /// GET_HOSTNAME.
-    pub async fn hostname(&self) -> Result<String> {
+    pub async fn hostname(&self) -> Result<Hostname> {
         let r = self.cmd(CMD_GET_HOSTNAME, &[]).await?;
-        Fields::new(&r).text()
+        let mut f = Fields::new(&r);
+        Ok(Hostname {
+            hostname: f.text()?,
+            configured_hostname: f.text()?,
+        })
+    }
+
+    /// LOOKUP_HOSTNAME: the address of another device that uses `hostname`
+    /// over mDNS.
+    pub async fn lookup_hostname(&self, hostname: &str) -> Result<Option<Ipv4Addr>> {
+        let r = self
+            .cmd(CMD_LOOKUP_HOSTNAME, &text_fields(hostname)?)
+            .await?;
+        let address = Fields::new(&r).ipv4()?;
+        Ok((!address.is_unspecified()).then_some(address))
     }
 
     /// SET_HOSTNAME.  Airfrog closes every connection once it has responded.

@@ -26,6 +26,7 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "lwip/dhcp.h"
 #include "lwip/netif.h"
 #include "lwip/pbuf.h"
 #include "lwip/prot/ip4.h"
@@ -58,6 +59,11 @@
 #define EV_NETWORK (1u << 8)
 #define EV_AP_HOLD (1u << 9)
 #define EV_AP_CONFIG (1u << 10)
+// mDNS changed the hostname in use.
+#define EV_HOSTNAME (1u << 11)
+
+// How long wifi_lookup_hostname() waits for an answer.
+#define LOOKUP_MS 1000
 
 // The scan records read, of every network found.
 #define SCAN_RECORDS 32
@@ -74,7 +80,9 @@ static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static wifi_status_t status = {.state = WIFI_STATE_OFF};
 static uint32_t ap_after_ms;
 static uint32_t got_ip;
-static char hostname[WIFI_HOSTNAME_MAX + 1] = WIFI_HOSTNAME;
+static char hostname[WIFI_HOSTNAME_MAX + 1];
+// The hostname mDNS advertises, empty until mDNS starts. Under lock.
+static char in_use[WIFI_HOSTNAME_IN_USE_MAX + 1];
 static bool power_save;
 static wifi_scan_t scan;
 static uint32_t rescan_s;
@@ -173,6 +181,9 @@ static void set_ap(bool up, uint32_t ip) {
     }
     taskEXIT_CRITICAL(&lock);
 }
+
+static void dhcp_use_hostname(void);
+static void dhcp_renew_if_renamed(void);
 
 static void send_event(uint32_t ev) {
     xTaskNotify(task, ev, eSetBits);
@@ -333,9 +344,13 @@ static void load_ap_ssid(char *ssid) {
             return;
         }
     }
+    wifi_default_name(ssid);
+}
+
+void wifi_default_name(char *name) {
     uint8_t mac[6];
     ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP));
-    snprintf(ssid, WIFI_SSID_MAX + 1, "airfrog-%02x%02x", mac[4], mac[5]);
+    snprintf(name, WIFI_SSID_MAX + 1, "airfrog-%02x%02x", mac[4], mac[5]);
 }
 
 // The saved password, or WIFI_AP_PASSWORD.
@@ -845,6 +860,9 @@ static void wifi_task(void *arg) {
         if ((ev & EV_AP_CONFIG) && st.ap_up) {
             ap_config();
         }
+        if (ev & EV_HOSTNAME) {
+            dhcp_use_hostname();
+        }
         if (ev & EV_SCAN) {
             if (!scanning) {
                 scanning = scan_start(joined);
@@ -911,6 +929,7 @@ static void wifi_task(void *arg) {
             wifi_get_status(&st);
             ESP_LOGI(TAG, "Joined %s as %s. Free heap %u bytes", st.ssid,
                      st.ip, (unsigned)esp_get_free_heap_size());
+            dhcp_renew_if_renamed();
             if (st.ap_up && wifi_ap_stations() > 0) {
                 ap_until = now_ms() + AP_KEEP_MS;
             } else if (st.ap_up && !held()) {
@@ -951,8 +970,110 @@ static void wifi_task(void *arg) {
     }
 }
 
+// Runs in mDNS's task, at mdns_hostname_set() and when a clash changes the
+// hostname.
+static void hostname_changed(const char *name, void *arg) {
+    (void)arg;
+    char configured[sizeof(hostname)];
+    taskENTER_CRITICAL(&lock);
+    strlcpy(in_use, name ? name : "", sizeof(in_use));
+    strcpy(configured, hostname);
+    taskEXIT_CRITICAL(&lock);
+    if (name && strcmp(name, configured) != 0) {
+        ESP_LOGW(TAG, "Hostname %s.local is in use. Using %s.local",
+                 configured, name);
+    }
+    if (task) {
+        send_event(EV_HOSTNAME);
+    }
+}
+
+bool wifi_hostname_in_use(const char *configured, char *name) {
+    taskENTER_CRITICAL(&lock);
+    bool started = in_use[0] != '\0' && strcmp(configured, hostname) == 0;
+    if (started) {
+        strcpy(name, in_use);
+    }
+    taskEXIT_CRITICAL(&lock);
+    return started;
+}
+
+uint32_t wifi_lookup_hostname(const char *name) {
+    esp_ip4_addr_t addr = {0};
+    if (mdns_query_a(name, LOOKUP_MS, &addr) != ESP_OK) {
+        return 0;
+    }
+    taskENTER_CRITICAL(&lock);
+    bool own = addr.addr == status.ip_addr || addr.addr == status.ap_ip_addr;
+    taskEXIT_CRITICAL(&lock);
+    return own ? 0 : addr.addr;
+}
+
+// Runs in lwIP's task, where esp_netif_set_hostname() runs too, so the
+// hostname esp_netif_get_hostname() points to isn't freed meanwhile.
+static esp_err_t dhcp_use_hostname_now(void *ctx) {
+    const char *name = ctx;
+    const char *current = NULL;
+    if (esp_netif_get_hostname(sta_netif, &current) == ESP_OK && current &&
+        strcmp(current, name) == 0) {
+        return ESP_OK;
+    }
+    esp_err_t err = esp_netif_set_hostname(sta_netif, name);
+    struct netif *netif = esp_netif_get_netif_impl(sta_netif);
+    if (err == ESP_OK && netif && dhcp_supplied_address(netif)) {
+        dhcp_renew(netif);
+    }
+    return err;
+}
+
+// Sends the DHCP server the hostname in use, without leaving the network.
+static void dhcp_use_hostname(void) {
+    char name[WIFI_HOSTNAME_IN_USE_MAX + 1];
+    taskENTER_CRITICAL(&lock);
+    strcpy(name, in_use);
+    taskEXIT_CRITICAL(&lock);
+    if (name[0] == '\0') {
+        return;
+    }
+    // The configured hostname is the other device's. With "" lwIP leaves
+    // DHCP's hostname option out.
+    if (strlen(name) > WIFI_HOSTNAME_MAX) {
+        ESP_LOGW(TAG, "Hostname %s is over %d characters. DHCP hostname not "
+                      "set", name, WIFI_HOSTNAME_MAX);
+        name[0] = '\0';
+    }
+    esp_netif_tcpip_exec(dhcp_use_hostname_now, name);
+}
+
+// Runs in lwIP's task, like dhcp_use_hostname_now().
+static esp_err_t dhcp_renew_if_renamed_now(void *ctx) {
+    const char *configured = ctx;
+    const char *current = NULL;
+    esp_netif_get_hostname(sta_netif, &current);
+    struct netif *netif = esp_netif_get_netif_impl(sta_netif);
+    if (strcmp(current ? current : "", configured) != 0 && netif &&
+        dhcp_supplied_address(netif)) {
+        dhcp_renew(netif);
+    }
+    return ESP_OK;
+}
+
+// A clash while DHCP is getting an address can rename the interface after its
+// request contained the configured hostname, when dhcp_use_hostname() can't
+// renew. This renews once DHCP has the address.
+static void dhcp_renew_if_renamed(void) {
+    char configured[sizeof(hostname)];
+    taskENTER_CRITICAL(&lock);
+    strcpy(configured, hostname);
+    taskEXIT_CRITICAL(&lock);
+    esp_netif_tcpip_exec(dhcp_renew_if_renamed_now, configured);
+}
+
 static void start_mdns(void) {
     esp_err_t err = mdns_init();
+    if (err == ESP_OK) {
+        err = mdns_register_hostname_changed_callback(hostname_changed, NULL);
+    }
     if (err == ESP_OK) {
         err = mdns_hostname_set(hostname);
     }
@@ -960,7 +1081,8 @@ static void start_mdns(void) {
         err = mdns_instance_name_set("Airfrog");
     }
     if (err == ESP_OK) {
-        err = mdns_service_add(NULL, "_http", "_tcp", 80, NULL, 0);
+        mdns_txt_item_t txt = {"hostname", hostname};
+        err = mdns_service_add(NULL, "_http", "_tcp", 80, &txt, 1);
     }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "mDNS start failed (%s)", esp_err_to_name(err));
@@ -994,13 +1116,22 @@ void wifi_hold_rescan(bool hold) {
 }
 
 esp_err_t wifi_set_hostname(const char *name) {
+    taskENTER_CRITICAL(&lock);
     strlcpy(hostname, name, sizeof(hostname));
+    // mDNS reports a clash, if any, once it has probed the new name.
+    if (in_use[0] != '\0') {
+        strcpy(in_use, hostname);
+    }
+    taskEXIT_CRITICAL(&lock);
     if (!task) {
         return ESP_OK;
     }
     esp_err_t err = esp_netif_set_hostname(sta_netif, hostname);
     if (err == ESP_OK) {
         err = mdns_hostname_set(hostname);
+    }
+    if (err == ESP_OK) {
+        err = mdns_service_txt_item_set("_http", "_tcp", "hostname", hostname);
     }
     if (err == ESP_OK) {
         send_event(EV_CREDENTIALS);

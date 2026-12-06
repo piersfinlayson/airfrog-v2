@@ -207,7 +207,7 @@ bool settings_save_authorised_websites(
 }
 
 void settings_load_hostname(char *name) {
-    strlcpy(name, WIFI_HOSTNAME, AF_HOSTNAME_MAX + 1);
+    wifi_default_name(name);
     nvs_handle_t nvs;
     if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs) != ESP_OK) {
         return;

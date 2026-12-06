@@ -64,7 +64,7 @@ pub struct SelfDownloadArgs {
     #[arg(long, value_name = "DIR")]
     pub path: Option<PathBuf>,
 
-    /// Overwrites an existing file.
+    /// Overwrite an existing file.
     #[arg(long, short)]
     pub force: bool,
 }

@@ -47,7 +47,7 @@
 #define AF_SSID_MAX 32u
 #define AF_WIFI_PASSWORD_MIN 8u
 #define AF_WIFI_PASSWORD_MAX 63u
-#define AF_HOSTNAME_MAX 63u
+#define AF_HOSTNAME_MAX 32u
 #define AF_HOST_ALIASES_MAX 4u
 #define AF_HOST_ALIAS_MAX 253u
 // A label of a host alias.
@@ -195,6 +195,7 @@ typedef enum af_cmd {
     AF_CMD_LOCATE = 0x27,
     AF_CMD_GET_RGB = 0x28,
     AF_CMD_SET_RGB = 0x29,
+    AF_CMD_LOOKUP_HOSTNAME = 0x2A,
 } af_cmd_t;
 
 // HELLO's flags.
@@ -529,6 +530,10 @@ typedef enum af_svc {
 #define AF_SET_PASSWORD_KEY_OFFSET 0u
 #define AF_SET_PASSWORD_SALT_OFFSET 32u
 #define AF_SET_PASSWORD_LEN 48u
+
+// LOOKUP_HOSTNAME's response.
+#define AF_LOOKUP_HOSTNAME_IPV4_OFFSET 0u
+#define AF_LOOKUP_HOSTNAME_LEN 4u
 
 // GET_HOST_ALIASES's response and SET_HOST_ALIASES.
 #define AF_HOST_ALIASES_COUNT_OFFSET 0u

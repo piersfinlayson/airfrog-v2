@@ -331,11 +331,25 @@ pub(crate) async fn cmd_hostname_update(
     args: &HostnameUpdateArgs,
 ) -> Result<(), Error> {
     let s = connect(ctx).await?;
+    let user = s
+        .airfrog
+        .lookup_hostname(&args.hostname)
+        .await
+        .map_err(|e| s.fail(e))?;
+    if let (Some(address), false) = (user, args.force) {
+        return Err(Error::message(text::hostname::in_use(
+            &args.hostname,
+            &address.to_string(),
+        )));
+    }
     s.airfrog
         .set_hostname(&args.hostname)
         .await
         .map_err(|e| s.fail(e))?;
-    ctx.console.line(&text::hostname::changed(&args.hostname));
+    ctx.console.line(&match user {
+        Some(address) => text::hostname::changed_in_use(&args.hostname, &address.to_string()),
+        None => text::hostname::changed(&args.hostname),
+    });
     Ok(())
 }
 

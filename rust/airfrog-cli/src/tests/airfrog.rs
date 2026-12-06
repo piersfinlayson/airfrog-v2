@@ -464,6 +464,10 @@ fn invalid_values_fail_as_the_command_line_is_parsed() {
             "the following required arguments were not provided:\n  --subnet-mask <MASK>",
         ),
         ("hostname update --hostname bad-", "not a hostname"),
+        (
+            "hostname update --hostname h012345678901234567890123456789ab",
+            "not a hostname",
+        ),
         ("host-alias add --host-alias bad_alias", "not a hostname"),
         ("program --version 0.3", "not a version"),
         (
@@ -643,6 +647,115 @@ async fn hostname_update_changes_it() {
     r.ok();
     assert_eq!(r.record.device.hostname, "airfrog-2");
     assert_eq!(r.lines.join("\n"), text::hostname::changed("airfrog-2"));
+}
+
+#[tokio::test]
+async fn hostname_update_to_a_name_in_use_requires_force() {
+    let device = || Device {
+        other_hostnames: vec![("bench".to_string(), "192.168.0.145".parse().unwrap())],
+        ..Device::default()
+    };
+    let r = run("hostname update --hostname Bench", with_device(device())).await;
+    assert_eq!(
+        r.failure(),
+        text::hostname::in_use("Bench", "192.168.0.145")
+    );
+    assert_eq!(r.record.device.hostname, "airfrog");
+
+    let r = run(
+        "hostname update --hostname bench --force",
+        with_device(device()),
+    )
+    .await;
+    r.ok();
+    assert_eq!(r.record.device.hostname, "bench");
+    assert_eq!(
+        r.lines.join("\n"),
+        text::hostname::changed_in_use("bench", "192.168.0.145")
+    );
+}
+
+#[tokio::test]
+async fn inspect_warns_of_a_clash() {
+    let device = Device {
+        hostname_in_use: Some("airfrog-2".to_string()),
+        ..Device::default()
+    };
+    let r = run("inspect", with_device(device)).await;
+    r.ok();
+    let in_use = r
+        .lines
+        .iter()
+        .position(|l| l.trim_start().starts_with(text::inspect::HOSTNAME_IN_USE))
+        .unwrap();
+    assert!(r.lines[in_use].ends_with(" airfrog-2"));
+    let configured = r.lines[in_use - 1].trim_start();
+    assert!(configured.starts_with(text::inspect::HOSTNAME) && configured.ends_with(" airfrog"));
+    assert_eq!(
+        r.lines.last().unwrap(),
+        &text::inspect::clash("airfrog", "airfrog-2")
+    );
+}
+
+#[test]
+fn scan_finds_a_clash_from_the_configured_hostname() {
+    let found = |hostname: &str, configured: Option<&str>| airfrog_client::FoundAirfrog {
+        hostname: hostname.to_string(),
+        configured_hostname: configured.map(str::to_string),
+        address: "192.168.0.146".parse().unwrap(),
+    };
+    let clash = |f| crate::select::clash(&f).map(str::to_string);
+    assert_eq!(
+        clash(found("airfrog-2.local", Some("airfrog"))).as_deref(),
+        Some("airfrog")
+    );
+    assert_eq!(clash(found("Airfrog.local", Some("airfrog"))), None);
+    assert_eq!(clash(found("airfrog-2.local", None)), None);
+}
+
+/// R3: `scan --verbose` adds a line under a clash row when the configured
+/// hostname answers, and leaves the row as it is.
+#[test]
+fn scan_verbose_adds_the_device_using_the_configured_hostname() {
+    let found = |hostname: &str, configured: &str, address: &str| airfrog_client::FoundAirfrog {
+        hostname: hostname.to_string(),
+        configured_hostname: Some(configured.to_string()),
+        address: address.parse().unwrap(),
+    };
+    let found = [
+        found("airfrog-1a2b.local", "airfrog-1a2b", "192.168.0.145"),
+        found("airfrog2-2.local", "airfrog2", "192.168.0.179"),
+    ];
+    let rows = vec![
+        text::scan::found(2),
+        text::scan::row("airfrog-1a2b.local", "192.168.0.145"),
+        text::scan::clash_row("airfrog2-2.local", "192.168.0.179", "airfrog2"),
+    ];
+    let user: std::net::Ipv4Addr = "192.168.0.239".parse().unwrap();
+    let mut asked = Vec::new();
+    let lines = crate::select::scan_lines(&found, true, |name| {
+        asked.push(name.to_string());
+        Ok(Some(user))
+    })
+    .unwrap();
+    assert_eq!(
+        asked,
+        ["airfrog2"],
+        "only the clashing Airfrog is looked up"
+    );
+    let mut answered = rows.clone();
+    answered.push(text::scan::clash_user("airfrog2", "192.168.0.239"));
+    assert_eq!(lines, answered);
+
+    let lines = crate::select::scan_lines(&found, true, |_| Ok(None)).unwrap();
+    assert_eq!(lines, rows, "no line when nothing answers");
+
+    let lines = crate::select::scan_lines(&found, false, |_| panic!("looked up without --verbose"))
+        .unwrap();
+    assert_eq!(lines, rows);
+
+    let lines = crate::select::scan_lines(&[], true, |_| Ok(None)).unwrap();
+    assert_eq!(lines, [text::scan::NONE]);
 }
 
 #[tokio::test]

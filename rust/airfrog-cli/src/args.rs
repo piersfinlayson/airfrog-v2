@@ -227,7 +227,7 @@ pub struct CommissionArgs {
         hide_possible_values = true, help = "Uses less power. Airfrog responds more slowly. [true|false]")]
     pub wifi_power_save: Option<bool>,
 
-    /// Hostname: 1 to 63 letters, digits and hyphens, not starting or ending
+    /// Hostname: 1 to 32 letters, digits and hyphens, not starting or ending
     /// with a hyphen.
     #[arg(long, value_name = "HOSTNAME", value_parser = parse_hostname)]
     pub hostname: Option<String>,
@@ -542,10 +542,14 @@ pub enum HostnameCommand {
 
 #[derive(Debug, Args)]
 pub struct HostnameUpdateArgs {
-    /// New hostname: 1 to 63 letters, digits and hyphens, not starting or
+    /// New hostname: 1 to 32 letters, digits and hyphens, not starting or
     /// ending with a hyphen.
     #[arg(long, value_name = "HOSTNAME", value_parser = parse_hostname)]
     pub hostname: String,
+
+    /// Allow a hostname that is already in use.
+    #[arg(long)]
+    pub force: bool,
 }
 
 #[derive(Debug, Args)]
@@ -989,10 +993,10 @@ fn label(s: &str) -> bool {
         && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
-/// Whether `s` is a hostname Airfrog accepts: a label that doesn't start
-/// or end with a hyphen.
+/// Whether `s` is a hostname Airfrog accepts: a label of at most
+/// `HOSTNAME_MAX` characters that doesn't start or end with a hyphen.
 fn hostname(s: &str) -> bool {
-    label(s) && !s.starts_with('-') && !s.ends_with('-')
+    label(s) && s.len() <= airfrog_client::HOSTNAME_MAX && !s.starts_with('-') && !s.ends_with('-')
 }
 
 /// Whether `s` is a host alias Airfrog accepts: labels separated by

@@ -1018,6 +1018,11 @@ typedef struct fake {
     bool wifi_set;
     af_password_t password;
     char hostname[AF_HOSTNAME_MAX + 1];
+    // The hostname in use after a clash, or empty.
+    char in_use[AF_HOSTNAME_IN_USE_MAX + 1];
+    // LOOKUP_HOSTNAME's answer and the name it was asked for.
+    uint32_t lookup;
+    char looked_up[AF_HOSTNAME_MAX + 1];
     af_host_aliases_t aliases;
     af_authorised_websites_t websites;
     af_settings_t settings;
@@ -1130,9 +1135,16 @@ static bool fake_save_password(void *ctx, const af_password_t *pw) {
     return true;
 }
 
-static void fake_get_hostname(void *ctx, char *name) {
+static void fake_get_hostname(void *ctx, char *name, char *configured) {
     (void)ctx;
-    strcpy(name, fake.hostname);
+    strcpy(name, fake.in_use[0] ? fake.in_use : fake.hostname);
+    strcpy(configured, fake.hostname);
+}
+
+static uint32_t fake_lookup_hostname(void *ctx, const char *name) {
+    (void)ctx;
+    strcpy(fake.looked_up, name);
+    return fake.lookup;
 }
 
 static bool fake_set_hostname(void *ctx, const char *name) {
@@ -1380,6 +1392,7 @@ static const af_platform_t platform = {
     .set_wifi_sta = fake_set_wifi,
     .save_password = fake_save_password,
     .get_hostname = fake_get_hostname,
+    .lookup_hostname = fake_lookup_hostname,
     .set_hostname = fake_set_hostname,
     .get_host_aliases = fake_get_aliases,
     .set_host_aliases = fake_set_aliases,
@@ -1504,7 +1517,8 @@ static void test_command_gets(void) {
     CHECK(ok(res) && res.len == 24 + 2 + 12 && af_get16(r + 2) == 2);
 
     res = run(AF_CMD_GET_HOSTNAME, NULL, 0);
-    CHECK(ok(res) && res.len == 9 && memcmp(r + 2, "airfrog", 7) == 0);
+    CHECK(ok(res) && res.len == 18 && memcmp(r + 2, "airfrog", 7) == 0 &&
+          memcmp(r + 11, "airfrog", 7) == 0);
 
     res = run(AF_CMD_GET_PIN_MAP, NULL, 0);
     CHECK(ok(res) && res.len == 12 && af_get32(r) == 0x101);
@@ -1702,16 +1716,50 @@ static void test_hostname(void) {
         CHECK(run(AF_CMD_SET_HOSTNAME, p, text(p, bad[i])).error ==
               AF_ERR_OUT_OF_RANGE);
     }
-    char name[65];
-    memset(name, 'a', 64);
-    name[64] = 0;
+    char name[34];
+    memset(name, 'a', 33);
+    name[33] = 0;
     CHECK(run(AF_CMD_SET_HOSTNAME, p, text(p, name)).error ==
           AF_ERR_OUT_OF_RANGE);
-    name[63] = 0;
+    name[32] = 0;
     CHECK(ok(run(AF_CMD_SET_HOSTNAME, p, text(p, name))));
     CHECK(run(AF_CMD_SET_HOSTNAME, p, text(p, "frog") + 1).close);
     CHECK(run(AF_CMD_SET_HOSTNAME, p, 1).close);
     CHECK(af_hostname_valid("a") && af_hostname_valid("a-1"));
+
+    // After a clash GET_HOSTNAME's first name is the one in use, which can
+    // be longer than AF_HOSTNAME_MAX.
+    strcpy(fake.hostname, name);
+    snprintf(fake.in_use, sizeof(fake.in_use), "%s-100", name);
+    res = run(AF_CMD_GET_HOSTNAME, NULL, 0);
+    CHECK(ok(res) && res.len == 2 + 36 + 2 + 32 && af_get16(r) == 36 &&
+          memcmp(r + 2, fake.in_use, 36) == 0 && af_get16(r + 38) == 32 &&
+          memcmp(r + 40, name, 32) == 0);
+    fake.in_use[0] = '\0';
+}
+
+static void test_lookup_hostname(void) {
+    uint8_t p[128];
+    cmd_init();
+    fake.lookup = 0x9100a8c0;
+    af_command_result_t res = run(AF_CMD_LOOKUP_HOSTNAME, p, text(p, "Frog"));
+    CHECK(ok(res) && res.after == AF_AFTER_NOTHING && res.len == 4 &&
+          memcmp(r, "\xc0\xa8\x00\x91", 4) == 0 &&
+          strcmp(fake.looked_up, "Frog") == 0);
+    CHECK(strcmp(fake.hostname, "Frog") != 0);
+    fake.lookup = 0;
+    res = run(AF_CMD_LOOKUP_HOSTNAME, p, text(p, "frog"));
+    CHECK(ok(res) && res.len == 4 && af_get32(r) == 0);
+
+    fake.looked_up[0] = '\0';
+    const char *bad[] = {"", "-frog", "frog-", "fr_og", "frog.local"};
+    for (size_t i = 0; i < 5; i++) {
+        CHECK(run(AF_CMD_LOOKUP_HOSTNAME, p, text(p, bad[i])).error ==
+              AF_ERR_OUT_OF_RANGE);
+    }
+    CHECK(fake.looked_up[0] == '\0');
+    CHECK(run(AF_CMD_LOOKUP_HOSTNAME, p, text(p, "frog") + 1).close);
+    CHECK(run(AF_CMD_LOOKUP_HOSTNAME, p, 1).close);
 }
 
 static size_t aliases_req(uint8_t *p, uint16_t count, const char *const *a,
@@ -3323,14 +3371,14 @@ static void test_serial_messages(void) {
     serial_line(line, AF_MSG_AIRFROG_CMD, cmd, 2);
     CHECK(serial_send(line) == 1 && serialres.command && serialres.result.error == 0);
     n = serial_reply(&type, msg);
-    CHECK(type == AF_MSG_AIRFROG_CMD && n == 9);
+    CHECK(type == AF_MSG_AIRFROG_CMD && n == 18);
     CHECK(memcmp(msg + 2, "airfrog", 7) == 0);
 
     // The request's flags, counter and hmac aren't checked.
     serial_line_header(line, AF_MSG_AIRFROG_CMD, 0xffff, 0xa5, cmd, 2);
     CHECK(serial_send(line) == 1 && serialres.command);
     n = serial_reply(&type, msg);
-    CHECK(type == AF_MSG_AIRFROG_CMD && n == 9);
+    CHECK(type == AF_MSG_AIRFROG_CMD && n == 18);
 
     uint8_t pw[2 + 48];
     af_put16(pw, AF_CMD_SET_PASSWORD);
@@ -3492,6 +3540,7 @@ int main(void) {
     RUN(test_wifi_scan);
     RUN(test_set_password);
     RUN(test_hostname);
+    RUN(test_lookup_hostname);
     RUN(test_host_aliases);
     RUN(test_host_alias_add_remove);
     RUN(test_authorised_website_valid);

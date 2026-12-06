@@ -4,6 +4,7 @@
 
 //! Finding, selecting and connecting to an Airfrog.
 
+use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
 use airfrog_client::{Airfrog, AirfrogError, FoundAirfrog};
@@ -14,24 +15,63 @@ use crate::{Context, Error};
 /// How long mDNS listens for Airfrogs.
 pub const DISCOVERY_TIME: Duration = Duration::from_secs(3);
 
+/// How long mDNS waits for the device that uses a clashing Airfrog's
+/// configured hostname.
+const RESOLVE_TIME: Duration = Duration::from_secs(1);
+
 /// The Airfrogs on the local network.
 fn discover() -> Result<Vec<FoundAirfrog>, Error> {
     airfrog_client::discover(DISCOVERY_TIME).map_err(|e| Error::message(e.to_string()))
 }
 
+/// The configured hostname of an Airfrog that uses another hostname because
+/// another device uses its configured one.
+pub(crate) fn clash(f: &FoundAirfrog) -> Option<&str> {
+    let configured = f.configured_hostname.as_deref()?;
+    let name = f.hostname.strip_suffix(".local").unwrap_or(&f.hostname);
+    (!name.eq_ignore_ascii_case(configured)).then_some(configured)
+}
+
 pub(crate) async fn cmd_scan(ctx: &mut Context<'_>) -> Result<(), Error> {
     ctx.console.line(text::scan::SCANNING);
     let found = discover()?;
-    if found.is_empty() {
-        ctx.console.line(text::scan::NONE);
-        return Ok(());
-    }
-    ctx.console.line(&text::scan::found(found.len()));
-    for f in found {
-        ctx.console
-            .line(&text::scan::row(&f.hostname, &f.address.to_string()));
+    let resolve = |configured: &str| {
+        airfrog_client::resolve_hostname(configured, RESOLVE_TIME)
+            .map_err(|e| Error::message(e.to_string()))
+    };
+    for line in scan_lines(&found, ctx.verbose, resolve)? {
+        ctx.console.line(&line);
     }
     Ok(())
+}
+
+/// The lines `scan` displays for `found`, after "Scanning the network ...".
+/// With `verbose`, `resolve` looks up a clashing Airfrog's configured
+/// hostname.
+pub(crate) fn scan_lines(
+    found: &[FoundAirfrog],
+    verbose: bool,
+    mut resolve: impl FnMut(&str) -> Result<Option<Ipv4Addr>, Error>,
+) -> Result<Vec<String>, Error> {
+    if found.is_empty() {
+        return Ok(vec![text::scan::NONE.to_string()]);
+    }
+    let mut lines = vec![text::scan::found(found.len())];
+    for f in found {
+        let address = f.address.to_string();
+        let Some(configured) = clash(f) else {
+            lines.push(text::scan::row(&f.hostname, &address));
+            continue;
+        };
+        lines.push(text::scan::clash_row(&f.hostname, &address, configured));
+        if !verbose {
+            continue;
+        }
+        if let Some(user) = resolve(configured)? {
+            lines.push(text::scan::clash_user(configured, &user.to_string()));
+        }
+    }
+    Ok(lines)
 }
 
 /// The host of the Airfrog `--airfrog` selects, or the address of the only

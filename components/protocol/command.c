@@ -473,9 +473,8 @@ static status_t set_password(af_core_t *core, const af_caller_t *caller,
     return ST_OK;
 }
 
-static status_t set_hostname(const af_platform_t *pf, const uint8_t *p,
-                             size_t len) {
-    char name[AF_HOSTNAME_MAX + 1];
+// SET_HOSTNAME's and LOOKUP_HOSTNAME's request.
+static status_t get_hostname_field(const uint8_t *p, size_t len, char *name) {
     size_t pos = 0;
     status_t st = get_text(p, len, &pos, name, AF_HOSTNAME_MAX);
     if (st == ST_CLOSE || pos != len) {
@@ -484,7 +483,30 @@ static status_t set_hostname(const af_platform_t *pf, const uint8_t *p,
     if (st != ST_OK || !af_hostname_valid(name)) {
         return ST_RANGE;
     }
+    return ST_OK;
+}
+
+static status_t set_hostname(const af_platform_t *pf, const uint8_t *p,
+                             size_t len) {
+    char name[AF_HOSTNAME_MAX + 1];
+    status_t st = get_hostname_field(p, len, name);
+    if (st != ST_OK) {
+        return st;
+    }
     return pf->set_hostname(pf->ctx, name) ? ST_OK : ST_INTERNAL;
+}
+
+static status_t lookup_hostname(const af_platform_t *pf, const uint8_t *p,
+                                size_t len, uint8_t *reply, size_t *out) {
+    char name[AF_HOSTNAME_MAX + 1];
+    status_t st = get_hostname_field(p, len, name);
+    if (st != ST_OK) {
+        return st;
+    }
+    uint32_t ipv4 = pf->lookup_hostname(pf->ctx, name);
+    memcpy(reply + AF_LOOKUP_HOSTNAME_IPV4_OFFSET, &ipv4, sizeof(ipv4));
+    *out = AF_LOOKUP_HOSTNAME_LEN;
+    return ST_OK;
 }
 
 // The host aliases and the authorised websites have the same layout.
@@ -1154,11 +1176,16 @@ void af_command(af_core_t *core, const af_caller_t *caller,
         result->after = AF_AFTER_PASSWORD;
         break;
     case AF_CMD_GET_HOSTNAME: {
-        char name[AF_HOSTNAME_MAX + 1] = "";
-        pf->get_hostname(pf->ctx, name);
+        char name[AF_HOSTNAME_IN_USE_MAX + 1] = "";
+        char configured[AF_HOSTNAME_MAX + 1] = "";
+        pf->get_hostname(pf->ctx, name, configured);
         result->len = af_put_text(reply, name);
+        result->len += af_put_text(reply + result->len, configured);
         break;
     }
+    case AF_CMD_LOOKUP_HOSTNAME:
+        st = lookup_hostname(pf, p, n, reply, &result->len);
+        break;
     case AF_CMD_SET_HOSTNAME:
         st = set_hostname(pf, p, n);
         result->after = AF_AFTER_NETWORK;

@@ -237,7 +237,7 @@ async fn target_is_requested_each_time() {
     assert_eq!(target.firmware, Firmware::ONE_ROM);
     assert!(target.offers(Service::PICOBOOT_ORICP));
     // AIRFROG_CMD's responses aren't affected.
-    assert_eq!(a.hostname().await.unwrap(), "airfrog");
+    assert_eq!(a.hostname().await.unwrap().hostname, "airfrog");
 }
 
 #[tokio::test]
