@@ -2214,7 +2214,7 @@ def hello(c):
 
 def qemu_route(path):
     """Requests a firmware test route, /qemu-ap or /qemu-button."""
-    return status_of(f"GET {path} HTTP/1.1\r\nHost: {HOST}\r\n\r\n") == 200
+    return status_of(f"GET {path} HTTP/1.1\r\nHost: {HOST or IP}\r\n\r\n") == 200
 
 
 def ap_client(**kwargs):

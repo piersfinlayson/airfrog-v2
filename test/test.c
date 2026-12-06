@@ -1730,7 +1730,7 @@ static void test_hostname(void) {
     // After a clash GET_HOSTNAME's first name is the one in use, which can
     // be longer than AF_HOSTNAME_MAX.
     strcpy(fake.hostname, name);
-    snprintf(fake.in_use, sizeof(fake.in_use), "%s-100", name);
+    snprintf(fake.in_use, sizeof(fake.in_use), "%.32s-100", name);
     res = run(AF_CMD_GET_HOSTNAME, NULL, 0);
     CHECK(ok(res) && res.len == 2 + 36 + 2 + 32 && af_get16(r) == 36 &&
           memcmp(r + 2, fake.in_use, 36) == 0 && af_get16(r + 38) == 32 &&
