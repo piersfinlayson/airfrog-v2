@@ -22,6 +22,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "airfrog_commit.h"
 #include "command.h"
 #include "esp_app_desc.h"
 #include "esp_chip_info.h"

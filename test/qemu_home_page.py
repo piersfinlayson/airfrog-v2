@@ -45,13 +45,11 @@ MODEL_KEY = sys.argv[4]
 
 
 def build_commit():
-    """The commit the firmware was built at, from its build's AIRFROG_COMMIT,
-    or "" when the build doesn't have one."""
+    """The commit the firmware was built at, from its build's
+    airfrog_commit.h. Empty when it was built outside a git repository."""
     build = os.path.dirname(os.path.dirname(os.path.abspath(sys.argv[3])))
-    with open(os.path.join(build, "compile_commands.json")) as f:
-        entries = json.load(f)
-    command = next(e["command"] for e in entries if e["file"].endswith("main/server.c"))
-    return re.search(r'AIRFROG_COMMIT=\\"([^\\]*)\\"', command).group(1)
+    with open(os.path.join(build, "esp-idf", "main", "airfrog_commit.h")) as f:
+        return re.search(r'AIRFROG_COMMIT "([^"]*)"', f.read()).group(1)
 
 
 COMMIT = build_commit()

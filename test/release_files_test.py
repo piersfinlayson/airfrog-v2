@@ -1,7 +1,8 @@
 """Tests of ci/release-files.py with airfrog-site's test models
 (`ci/schema.py --test`), on stand-in builds in build/<app>/<model>/ of a
 temporary directory: the release files' names of a model whose name has a
-space, release files from a signed app, and the failures for a build of another target or another model.
+space, commission.json's commit from the build, release files from a signed
+app, and the failures for a build of another target or another model.
 
 Usage: python test/release_files_test.py
   SITE  airfrog-site (default: beside this repository)
@@ -58,7 +59,14 @@ def build(top, app, key, target, data):
         f.write(data)
     with open(os.path.join(directory, 'bootloader', 'bootloader.bin'), 'wb') as f:
         f.write(image(1000))
+    os.makedirs(os.path.join(directory, 'esp-idf', 'main'))
+    with open(os.path.join(directory, 'esp-idf', 'main', 'airfrog_commit.h'), 'w') as f:
+        f.write('#define AIRFROG_COMMIT "%s"\n' % COMMIT)
     return directory
+
+
+# The stand-in builds' commit ID, which isn't this repository's.
+COMMIT = '1a2b3c4'
 
 
 def fails(argv):
@@ -82,6 +90,8 @@ with tempfile.TemporaryDirectory() as top:
     commission = json.load(open(os.path.join(files, 'commission.json')))
     check(commission['model'] == 'mini-v2' and os.path.isfile(os.path.join(files, 'airfrog-mini-v2.bin')),
           "its factory files' app and commission.json's model (%s)" % commission['model'])
+    check(commission.get('commit') == COMMIT,
+          "commission.json's commit is the build's, not git's (%s)" % commission.get('commit'))
 
     # --app: a signed file in place of the build's app, in both app files,
     # commission.json and the merged image.

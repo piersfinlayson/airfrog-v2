@@ -11,8 +11,8 @@ airfrog-site's schema.toml, for example mini:
     otadata.bin          selecting ota_0, marked valid, at 0xd000
     factory.bin          the factory app, at factory
     airfrog-MODEL.bin  the app, at ota_0
-    commission.json      the version, the commit when git has one, and each
-                         file's offset, size and SHA-256
+    commission.json      the version, the firmware's commit ID unless it is
+                         empty, and each file's offset, size and SHA-256
 
 urls.toml in airfrog-site defines these names as FIRMWARE_UPDATE_IMAGE,
 FIRMWARE_FACTORY_IMAGE and FIRMWARE_FACTORY_FILES.
@@ -31,6 +31,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -84,6 +85,15 @@ def model(key, test=False):
                           'model', key],
                          capture_output=True, text=True, check=True).stdout
     return json.loads(out)
+
+
+def build_commit(build):
+    """The commit ID the build's firmware contains, from its airfrog_commit.h."""
+    header = os.path.join(build, 'esp-idf', 'main', 'airfrog_commit.h')
+    if not os.path.isfile(header):
+        sys.exit('%s is missing. Build the firmware again.' % header)
+    with open(header) as f:
+        return re.search(r'AIRFROG_COMMIT "([^"]*)"', f.read()).group(1)
 
 
 def main(argv):
@@ -145,12 +155,9 @@ def main(argv):
                     '-o', os.path.join(out, name + '.factory.bin')] + args, check=True,
                    stdout=subprocess.DEVNULL)
     commission = {'version': version}
-    try:
-        commission['commit'] = subprocess.run(
-            ['git', '-C', ROOT, 'rev-parse', '--short', 'HEAD'],
-            capture_output=True, text=True, check=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        pass
+    commit = build_commit(build)
+    if commit:
+        commission['commit'] = commit
     commission.update({
         'model': built['key'],
         'flash_size': FLASH_SIZE,

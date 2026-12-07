@@ -107,17 +107,14 @@ idf_component_register(
     EMBED_FILES "${page}" vendor/setup.js
 )
 
-# GET_FW_INFO's commit, read when the build is configured.
-execute_process(
-    COMMAND git rev-parse --short HEAD
-    WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
-    OUTPUT_VARIABLE commit
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-    ERROR_QUIET
-    RESULT_VARIABLE commit_result)
-if(NOT commit_result EQUAL 0)
-    set(commit "")
-endif()
+# GET_FW_INFO's commit, read at every build into airfrog_commit.h.
+set(commit_header "${CMAKE_CURRENT_BINARY_DIR}/airfrog_commit.h")
+add_custom_target(airfrog_commit
+    COMMAND "${CMAKE_COMMAND}" "-DDIR=${CMAKE_CURRENT_LIST_DIR}" "-DOUT=${commit_header}"
+        -P "${CMAKE_CURRENT_LIST_DIR}/commit.cmake"
+    BYPRODUCTS "${commit_header}"
+    VERBATIM)
+add_dependencies(${COMPONENT_LIB} airfrog_commit)
 
 # The sites that may frame the home page: schema.cmake's, and 127.0.0.1 on any
 # port for trying airfrog.org/web from a copy on the same computer.
@@ -128,7 +125,6 @@ endforeach()
 string(APPEND frame_ancestors "http://127.0.0.1:*")
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
-    "AIRFROG_COMMIT=\"${commit}\""
     "AF_FRAME_ANCESTORS=\"${frame_ancestors}\"")
 
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra)

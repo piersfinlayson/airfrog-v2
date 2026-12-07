@@ -12,20 +12,24 @@ Clone airfrog-v2, [airfrog-site](https://github.com/piersfinlayson/airfrog-site)
 and swdhost into the same directory, using the commands in the
 [README](README.md). Run the commands below in airfrog-v2.
 
-`ci/dev.py` runs on the Python that airfrog-site's `ci/install-python.sh`
-installs:
+Requirements:
+
+- OpenSSL 3 or later as `openssl`. The `openssl` in macOS is LibreSSL and
+  doesn't work.
+- CMake as `cmake`
+
+With Homebrew:
+
+```bash
+brew install openssl@3 cmake
+export PATH="$(brew --prefix openssl@3)/bin:$PATH"
+```
+
+Install Python and set the paths the commands below use:
 
 ```bash
 PY="$(../airfrog-site/ci/install-python.sh)/python3"
 DEV=../airfrog-site/ci/dev.py
-```
-
-It also requires OpenSSL 3 or later as `openssl`. macOS's `openssl` is
-LibreSSL, which doesn't support Ed25519. With Homebrew:
-
-```bash
-brew install openssl@3
-export PATH="$(brew --prefix openssl@3)/bin:$PATH"
 ```
 
 ## Branches

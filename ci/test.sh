@@ -15,6 +15,7 @@
 # It also runs ci/schema.py's names check, which fails when a file contains the
 # name of an unreleased model. It fails when apps/airfrog/main/vendor/setup.js
 # or base.css differs from airfrog-site's ci/build-setup.sh's build.
+# test/commit_test.sh tests the firmware build's commit ID.
 # Monocypher comes from ci/fetch-monocypher.sh.
 #
 # Usage: ci/test.sh
@@ -121,6 +122,7 @@ MONO=(-I"${MONOCYPHER}" -I"${MONOCYPHER}/optional" "${OUT}/monocypher.o"
     "${ROOT}"/onerom/src/oricp.c "${ROOT}"/test/factory_test.c \
     -o "${OUT}/factory-test"
 "${OUT}/factory-test"
+"${ROOT}/test/commit_test.sh"
 
 SITE="${SITE:-${ROOT}/../airfrog-site}"
 PYTHON="$("${SITE}/ci/install-python.sh")/python3"
