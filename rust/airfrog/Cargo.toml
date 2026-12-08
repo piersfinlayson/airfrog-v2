@@ -8,7 +8,7 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-exclude = ["CLAUDE.md"]
+exclude = ["CLAUDE.md", "linux/"]
 
 [dependencies]
 airfrog-cli = { version = "0.1.0", path = "../airfrog-cli" }
@@ -16,3 +16,17 @@ clap = { version = "4.5", features = ["derive"] }
 env_logger = "0.11"
 log = "0.4.33"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[package.metadata.deb]
+name = "airfrog-cli"
+copyright = "Piers Finlayson"
+license-file = ["../../LICENSE", "0"]
+extended-description = "The Airfrog command line interface, which manages an Airfrog and the microcontroller it is connected to."
+depends = "$auto"
+section = "utils"
+priority = "optional"
+maintainer-scripts = "linux/maintainer"
+assets = [
+    ["target/release/airfrog", "usr/bin/", "755"],
+    ["linux/69-airfrog-cli.rules", "lib/udev/rules.d/69-airfrog-cli.rules", "644"],
+]

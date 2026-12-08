@@ -256,6 +256,19 @@ builds One ROM's recovery and serial firmware into `build/onerom/` with the pico
 `airfrog-cli` fills for the One ROM board
 (`components/protocol/airfrog_recovery.h`).
 
+```bash
+ci/build-cli.sh
+```
+
+builds the `airfrog` CLI into `build/cli/` on macOS and Linux. The macOS build
+is signed unless run with `nosign`.
+
+```powershell
+ci\build-cli.ps1
+```
+
+builds the CLI on Windows and signs it unless run with `nosign`.
+
 ESP-IDF's HTTP server is built with
 `esp-idf/patches/esp_http_server-close.patch`, which stops it closing a
 session twice. A second close can end a new connection that has taken the
@@ -376,6 +389,7 @@ The Rust gates, which CI runs:
 - `ci/rust-lint.sh` checks formatting and clippy.
 - `ci/rust-tests.sh` runs the tests.
 - `ci/rust-docs.sh` builds the documentation with warnings as errors.
+- `ci/test-crates.sh` runs the tests on Windows and macOS.
 
 ```bash
 ci/test.sh

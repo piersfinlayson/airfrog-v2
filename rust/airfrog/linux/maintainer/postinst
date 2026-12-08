@@ -1,0 +1,18 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    configure)
+        # udev isn't running in a container or chroot.
+        if [ -S /run/udev/control ]; then
+            udevadm control --reload-rules
+            udevadm trigger --action=add
+        fi
+        ;;
+    abort-upgrade|abort-remove|abort-deconfigure)
+        ;;
+    *)
+        echo "postinst called with unknown argument '$1'" >&2
+        exit 1
+        ;;
+esac

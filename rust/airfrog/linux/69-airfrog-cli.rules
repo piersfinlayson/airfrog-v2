@@ -1,0 +1,16 @@
+# The devices the airfrog CLI opens over USB, for the logged-in user and the
+# plugdev group. ModemManager ignores the serial ports, as its probe sets DTR
+# and sends AT commands, which reach Airfrog's J2.
+
+ACTION!="add|change", GOTO="airfrog_cli_end"
+SUBSYSTEM!="usb|tty", GOTO="airfrog_cli_end"
+
+# RP2040 and RP2350 in BOOTSEL mode
+ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="0003", MODE="660", GROUP="plugdev", TAG+="uaccess"
+ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="000f", MODE="660", GROUP="plugdev", TAG+="uaccess"
+
+# Airfrog's serial adapter and One ROM's serial firmware, on an RP2040 and an RP2350
+ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="000a", MODE="660", GROUP="plugdev", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="0009", MODE="660", GROUP="plugdev", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"
+
+LABEL="airfrog_cli_end"

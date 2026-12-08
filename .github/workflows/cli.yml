@@ -1,0 +1,107 @@
+name: CLI
+
+# ci/test-crates.sh on Windows and macOS, and ci/build-cli.sh and
+# ci/build-cli.ps1 without signing. ci.yml runs the Rust gates on Linux.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm, macos-latest]
+    name: tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Run
+        shell: bash
+        run: ci/test-crates.sh
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Build
+        shell: pwsh
+        run: ci/build-cli.ps1 nodeps nosign
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-windows
+          path: build/cli/*.zip
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Build
+        run: ci/build-cli.sh nodeps nosign
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-macos
+          path: build/cli/*.zip
+
+  linux:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache zig and cargo-zigbuild
+        uses: actions/cache@v6
+        with:
+          path: ~/zig-toolchain
+          key: zig-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ci/zig-version', 'ci/cargo-zigbuild-version') }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+          # Cargo doesn't rebuild C dependencies when zig changes.
+          key: zig-${{ hashFiles('ci/zig-version') }}
+
+      - name: Build
+        run: ci/build-cli.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cli-linux
+          path: build/cli/*.deb

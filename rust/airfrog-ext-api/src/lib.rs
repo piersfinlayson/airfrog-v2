@@ -1412,8 +1412,28 @@ mod sys {
     /// `afx_call_*` export, which calls the `Module` method instead.
     pub const CALL: Fn = unused;
 
-    #[link(wasm_import_module = "afx")]
-    unsafe extern "C" {
+    // A host build, for example of airfrog-fake, has to link without
+    // Airfrog's imports. An MSVC link fails on an unresolved import even in a
+    // function nothing calls.
+    macro_rules! imports {
+        ($(pub fn $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty;)*) => {
+            #[cfg(target_arch = "wasm32")]
+            #[link(wasm_import_module = "afx")]
+            unsafe extern "C" {
+                $(pub fn $name($($arg: $ty),*) -> $ret;)*
+            }
+
+            $(
+                #[cfg(not(target_arch = "wasm32"))]
+                #[allow(unused_variables)]
+                pub unsafe fn $name($($arg: $ty),*) -> $ret {
+                    unreachable!()
+                }
+            )*
+        };
+    }
+
+    imports! {
         pub fn afx_stop() -> i32;
         pub fn afx_timer_start(ms: u32, repeat: bool, f: Fn, ctx: Ctx, timer: *mut i32) -> i32;
         pub fn afx_timer_stop(timer: i32) -> i32;
