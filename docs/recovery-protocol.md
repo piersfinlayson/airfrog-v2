@@ -41,10 +41,8 @@ Each phase lasts 1 ms.
 | C | Low | Low |
 
 The pattern is the sequence A B C B A C A B, repeated until Airfrog
-acknowledges it. One ROM's recovery firmware starts the pattern at reset. On a
-Mini fitted to a Fire 24 F, Airfrog's bootloader reads the pins 51 ms after
-power-up, when the pattern has been running for 36 to 40 ms.
-The Pro hasn't been measured.
+acknowledges it. One ROM's recovery firmware starts the pattern at reset. The
+target must be sending the pattern when Airfrog reads the pins.
 
 If either pin is low, Airfrog samples both pins every 100 µs for up to 10 ms.
 Airfrog detects the pattern after 8 consecutive phases that match the
