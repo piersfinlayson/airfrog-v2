@@ -855,9 +855,10 @@ static void task(void *arg) {
             idle_since_ms = now;
         } else if (now - idle_since_ms >= STOP_MS) {
             running = false;
+            size_t left = atomic_load(&set_aside);
             give();
             ESP_LOGI(TAG, "Network task stopped, %u bytes set aside",
-                     (unsigned)atomic_load(&set_aside));
+                     (unsigned)left);
             vTaskDelete(NULL);
         }
         give();
@@ -1037,12 +1038,6 @@ static int32_t open_socket(wasm_exec_env_t env, af_sock_kind_t kind,
     if (!net_init()) {
         return AFX_ERR_NO_MEMORY;
     }
-    take();
-    afx_err_t err = af_net_limit(&net, kind);
-    give();
-    if (err != AFX_OK) {
-        return err;
-    }
     // The socket keeps hold set aside, and a TLS socket the memory of its
     // handshake: its peak and the CA certificates it parses, about the size
     // of their PEM. A TLS open that can't have it fails here, before any
@@ -1053,8 +1048,16 @@ static int32_t open_socket(wasm_exec_env_t env, af_sock_kind_t kind,
     hold += COST_LWIP_SOCKET;
     size_t handshake = kind == AF_SOCK_TLS ? COST_TLS + strlen(ca_pem) : 0;
     size_t copies = AF_NET_TX_MAX + strlen(host) + 1 + (ca_pem ? strlen(ca_pem) + 1 : 0);
-    if (!net_reserve(hold + handshake + copies)) {
-        return AFX_ERR_NO_MEMORY;
+    // The lock is held until the socket is open or its memory is returned, so
+    // the network task doesn't count part of an open when it stops.
+    take();
+    afx_err_t err = af_net_limit(&net, kind);
+    if (err == AFX_OK && !net_reserve(hold + handshake + copies)) {
+        err = AFX_ERR_NO_MEMORY;
+    }
+    if (err != AFX_OK) {
+        give();
+        return err;
     }
     uint8_t *tx = malloc(AF_NET_TX_MAX);
     char *h = strdup(host);
@@ -1063,7 +1066,6 @@ static int32_t open_socket(wasm_exec_env_t env, af_sock_kind_t kind,
     err = AFX_ERR_NO_MEMORY;
     af_sock_t *s;
     int32_t handle = m->mod.sockets_issued + 1;
-    take();
     if (tx && h && (ca || !ca_pem) && task_start()) {
         err = af_net_open(&net, m->id, handle, kind, (af_mod_fn_t){fn, ctx},
                           tx, &s);
@@ -1077,10 +1079,11 @@ static int32_t open_socket(wasm_exec_env_t env, af_sock_kind_t kind,
                                    .tls_budget = handshake,
                                    .tls_set_aside = handshake};
         reserved_by[s - net.socks] = hold;
+    } else {
+        net_unreserve(hold + handshake);
     }
     give();
     if (err != AFX_OK) {
-        net_unreserve(hold + handshake);
         free(tx);
         free(h);
         free(ca);
