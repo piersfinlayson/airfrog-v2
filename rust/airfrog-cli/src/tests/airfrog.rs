@@ -53,7 +53,7 @@ async fn inspect_displays_the_hardware_and_firmware() {
                 text::inspect::version("0.3.0").as_str()
             ),
             (text::inspect::FACTORY, "v0.2.0 (5e6f7a8b)"),
-            (text::inspect::BOOTLOADER, "v2"),
+            (text::inspect::BOOTLOADER, "v2 (9c0d1e2f)"),
             (text::inspect::HOSTNAME, "airfrog"),
             (text::inspect::SERIAL_NUMBER, d.serial.as_str()),
             (
@@ -703,6 +703,7 @@ async fn inspect_displays_unknown_for_a_factory_app_it_cant_read() {
 
     let device = Device {
         factory_commit: String::new(),
+        bootloader_commit: String::new(),
         ..Device::default()
     };
     assert_eq!(factory_and_bootloader(device).await, ["v0.2.0", "v2"]);

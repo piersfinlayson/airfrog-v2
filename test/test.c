@@ -1048,6 +1048,7 @@ typedef struct fake {
     char commit[AF_COMMIT_MAX + 1];
     uint8_t factory_version[3];
     char factory_commit[AF_COMMIT_MAX + 1];
+    char bootloader_commit[AF_COMMIT_MAX + 1];
     // The running firmware's version and SHA-256.
     char version[AF_IMAGE_VERSION_LEN + 1];
     uint8_t sha256[32];
@@ -1100,6 +1101,7 @@ static void fake_fw_info(void *ctx, af_fw_info_t *info) {
     strcpy(info->commit, fake.commit);
     memcpy(info->factory_version, fake.factory_version, 3);
     strcpy(info->factory_commit, fake.factory_commit);
+    strcpy(info->bootloader_commit, fake.bootloader_commit);
 }
 
 static void fake_wifi_sta(void *ctx, af_wifi_sta_t *sta) {
@@ -1495,18 +1497,21 @@ static void test_command_gets(void) {
         fake.sha256[i] = (uint8_t)(0xa0 + i);
     }
     res = run(AF_CMD_GET_FW_INFO, NULL, 0);
-    CHECK(ok(res) && res.len == 51 && r[1] == 2 && af_get16(r + 4) == 1);
+    CHECK(ok(res) && res.len == 53 && r[1] == 2 && af_get16(r + 4) == 1);
     CHECK(af_get16(r + 6) == 0 && af_get32(r + 8) == 0 && af_get16(r + 44) == 0);
     CHECK(memcmp(r + 12, fake.sha256, 32) == 0);
-    CHECK(memcmp(r + 46, "\0\0\0", 3) == 0 && af_get16(r + 49) == 0);
+    CHECK(memcmp(r + 46, "\0\0\0", 3) == 0 && af_get16(r + 49) == 0 &&
+          af_get16(r + 51) == 0);
     strcpy(fake.commit, "1a2b3c4d");
     memcpy(fake.factory_version, "\x01\x02\x03", 3);
     strcpy(fake.factory_commit, "5e6f7a8");
+    strcpy(fake.bootloader_commit, "9c0d1e2");
     res = run(AF_CMD_GET_FW_INFO, NULL, 0);
-    CHECK(ok(res) && res.len == 66 && af_get16(r + 44) == 8 &&
+    CHECK(ok(res) && res.len == 75 && af_get16(r + 44) == 8 &&
           memcmp(r + 46, "1a2b3c4d", 8) == 0);
     CHECK(memcmp(r + 54, "\x01\x02\x03", 3) == 0 && af_get16(r + 57) == 7 &&
           memcmp(r + 59, "5e6f7a8", 7) == 0);
+    CHECK(af_get16(r + 66) == 7 && memcmp(r + 68, "9c0d1e2", 7) == 0);
 
     res = run(AF_CMD_GET_WIFI_STA, NULL, 0);
     CHECK(ok(res) && res.len == 42 + 2 + 4 && af_get16(r) == 2);
@@ -3526,6 +3531,18 @@ static void test_error_payloads(void) {
     CHECK(af_error_payload(e, AF_ERR_BUSY, NULL) == 4);
 }
 
+static void test_image_commit_parse(void) {
+    char commit[AF_COMMIT_MAX + 1];
+    const uint8_t image_commit[AF_IMAGE_COMMIT_LEN] = "f68aae5";
+    af_image_commit_parse(image_commit, commit);
+    CHECK(strcmp(commit, "f68aae5") == 0);
+
+    // The bytes a bootloader built without the commit has there.
+    uint8_t data[AF_IMAGE_COMMIT_LEN] = {0xff, 0xff, 0xff, 0xff};
+    af_image_commit_parse(data, commit);
+    CHECK(commit[0] == '\0');
+}
+
 static void test_factory_info(void) {
     char project[AF_IMAGE_VERSION_LEN] = AF_FACTORY_PROJECT;
     char version_text[AF_IMAGE_VERSION_LEN] = "1.2.3";
@@ -3564,6 +3581,7 @@ static void test_factory_info(void) {
 }
 
 int main(void) {
+    RUN(test_image_commit_parse);
     RUN(test_factory_info);
     RUN(test_sha256_vectors);
     RUN(test_hmac_vectors);

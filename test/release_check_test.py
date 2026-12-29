@@ -46,10 +46,11 @@ def factory_image(version, commit):
     return bytes(data)
 
 
-def bootloader_image(version):
-    data = bytearray(64)
+def bootloader_image(version, commit):
+    data = bytearray(awp.BOOTLOADER_COMMIT_OFFSET + awp.IMAGE_COMMIT_LEN)
     data[32] = 80
     struct.pack_into('<I', data, 36, version)
+    data[awp.BOOTLOADER_COMMIT_OFFSET:awp.BOOTLOADER_COMMIT_OFFSET + len(commit)] = commit.encode()
     return bytes(data)
 
 
@@ -144,7 +145,7 @@ class Repository:
               'Archive member included to satisfy reference by file (symbol)\n\n' + members
               + '\nDiscarded input sections\n')
 
-    def builds(self, commit, version='0.2.0', bootloader=2, factory_inputs=()):
+    def builds(self, commit, version='0.2.0', bootloader=2, factory_inputs=(), bootloader_commit=None):
         shutil.rmtree(self.build, ignore_errors=True)
         components = {'main': 'apps/factory/main', 'shared': 'components/shared'}
         lists = ['apps/factory/CMakeLists.txt', 'apps/factory/version']
@@ -160,12 +161,14 @@ class Repository:
         write(os.path.join(self.build, 'config', 'sdkconfig.json'),
               json.dumps({'PARTITION_TABLE_CUSTOM_FILENAME': 'partitions.csv'}))
         write(os.path.join(self.build, 'factory.bin'), factory_image(version, commit))
-        write(os.path.join(boot, 'bootloader.bin'), bootloader_image(bootloader))
+        write(os.path.join(boot, 'bootloader.bin'),
+              bootloader_image(bootloader, commit if bootloader_commit is None else bootloader_commit))
 
-    def release(self, version, commit, bootloader=2):
+    def release(self, version, commit, bootloader=2, bootloader_commit=None):
         directory = self.releases.replace('*', version)
         write(os.path.join(directory, 'factory.bin'), factory_image(version, commit))
-        write(os.path.join(directory, 'bootloader.bin'), bootloader_image(bootloader))
+        write(os.path.join(directory, 'bootloader.bin'),
+              bootloader_image(bootloader, commit if bootloader_commit is None else bootloader_commit))
 
     def check(self):
         return release_check.check(self.root, 'mini', self.build, self.releases)
@@ -266,7 +269,29 @@ with tempfile.TemporaryDirectory() as top:
           text.replace('shared.c\n', 'shared.c\n    %s\n' % os.path.join(r.top, 'outside.c')))
     check('outside.c' in (error(r) or ''), 'a source outside the repository')
 
+    # A release whose bootloader and factory app were built from different
+    # commits.
+    commit = r.change({'components/hook/hook.c': 'changed\n'})
+    r.builds(commit)
+    r.release('0.2.0', commit, bootloader_commit=r.base)
+    parts, messages = r.failed()
+    check(parts == ['bootloader'] and 'at commit %s' % r.base in messages,
+          'the bootloader is compared from its own released commit')
+    r.release('0.2.0', r.base, bootloader_commit=commit)
+    parts, messages = r.failed()
+    check(parts == [], 'a bootloader unchanged since its own released commit')
+    r.release('0.2.0', r.base)
+
+    r.builds(r.base, bootloader_commit='')
+    check('bootloader.bin doesn\'t contain a commit' in (error(r) or ''), 'the built bootloader\'s commit is empty')
+
     r.builds(r.base)
+    r.release('0.3.0', r.base, bootloader_commit='e' * 7)
+    check('bootloader, ' in (error(r) or '') and 'isn\'t in' in (error(r) or ''),
+          'the released bootloader\'s commit is unknown')
+    r.release('0.3.0', r.base, bootloader_commit='')
+    check('bootloader, ' in (error(r) or '') and 'doesn\'t contain its commit' in (error(r) or ''),
+          'the released bootloader\'s commit is empty')
     r.release('0.3.0', 'e' * 7)
     check('isn\'t in' in (error(r) or ''), 'the last release\'s commit is unknown')
     r.release('0.3.0', '')

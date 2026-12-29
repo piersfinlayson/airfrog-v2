@@ -58,6 +58,8 @@ pub struct FwInfo {
     pub factory_version: [u8; 3],
     /// The factory app's abbreviated git commit, empty if none.
     pub factory_commit: String,
+    /// The bootloader's abbreviated git commit, empty if none.
+    pub bootloader_commit: String,
 }
 
 impl FwInfo {
@@ -519,6 +521,7 @@ impl Airfrog {
         let mut f = Fields::at(&r, FW_INFO_HEAD);
         let commit = f.text()?;
         let factory_version = f.take(3)?.try_into().unwrap();
+        let factory_commit = f.text()?;
         Ok(FwInfo {
             version,
             bootloader,
@@ -526,7 +529,8 @@ impl Airfrog {
             sha256,
             commit,
             factory_version,
-            factory_commit: f.text()?,
+            factory_commit,
+            bootloader_commit: f.text()?,
         })
     }
 

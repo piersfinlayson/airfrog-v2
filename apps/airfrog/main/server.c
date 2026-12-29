@@ -23,6 +23,7 @@
 #include <strings.h>
 
 #include "airfrog_commit.h"
+#include "airfrog_image.h"
 #include "command.h"
 #include "esp_app_desc.h"
 #include "esp_chip_info.h"
@@ -483,6 +484,13 @@ static void get_fw_info(void *ctx, af_fw_info_t *info) {
     esp_bootloader_desc_t desc;
     if (esp_ota_get_bootloader_description(NULL, &desc) == ESP_OK) {
         info->bootloader = (uint16_t)desc.version;
+        uint8_t commit[AF_IMAGE_COMMIT_LEN];
+        if (esp_flash_read(NULL, commit,
+                           CONFIG_BOOTLOADER_OFFSET_IN_FLASH +
+                               AF_BOOTLOADER_COMMIT_OFFSET,
+                           sizeof(commit)) == ESP_OK) {
+            af_image_commit_parse(commit, info->bootloader_commit);
+        }
     }
     ext_rt_wamr(info->wamr);
     strlcpy(info->commit, AIRFROG_COMMIT, sizeof(info->commit));

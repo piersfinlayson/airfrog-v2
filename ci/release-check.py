@@ -11,8 +11,9 @@ The sources of each are read from its build:
 - the pin file, ci/NAME-commit or ci/NAME-version, of source fetched into
   build/NAME
 
-The last release is the highest version in RELEASES. Its factory.bin contains
-its commit, which git compares with the commit of FACTORY_BUILD's factory app.
+The last release is the highest version in RELEASES. Its factory.bin and
+bootloader.bin each contain their commit, which git compares with the commit in
+the same image of FACTORY_BUILD.
 The version file, apps/factory/version, and the bootloader's version line,
 CONFIG_BOOTLOADER_PROJECT_VER, aren't changes on their own. With no release
 published the check passes.
@@ -64,6 +65,12 @@ def read(path):
         return f.read()
 
 
+def image_commit(data, offset, constants):
+    """The commit at offset in an image, or '' when it doesn't contain one."""
+    match = re.fullmatch(rb'([0-9a-f]{4,})\0*', data[offset:offset + constants.IMAGE_COMMIT_LEN])
+    return match.group(1).decode() if match else ''
+
+
 def factory_image(path):
     """The version, as three numbers, and the commit of the factory app at path.
     The commit is '' when the image doesn't contain one."""
@@ -76,16 +83,19 @@ def factory_image(path):
     match = re.fullmatch(r'(\d+)\.(\d+)\.(\d+)', text)
     if not match:
         raise CheckError('%s has the version %s, which isn\'t MAJOR.MINOR.PATCH' % (path, text))
-    field = data[constants.IMAGE_COMMIT_OFFSET:constants.IMAGE_COMMIT_OFFSET + constants.IMAGE_COMMIT_LEN]
-    commit = re.fullmatch(rb'([0-9a-f]{4,})\0*', field)
-    return tuple(int(n) for n in match.groups()), commit.group(1).decode() if commit else ''
+    return tuple(int(n) for n in match.groups()), image_commit(data, constants.IMAGE_COMMIT_OFFSET, constants)
 
 
-def bootloader_version(path):
+def bootloader_image(path):
+    """The version and the commit of the bootloader at path. The commit is ''
+    when the image doesn't contain one."""
     data = read(path)
-    if len(data) < BOOTLOADER_VERSION_OFFSET + 4 or data[DESC_OFFSET] != BOOTLOADER_DESC_MAGIC:
+    constants = awp()
+    if len(data) < constants.BOOTLOADER_COMMIT_OFFSET + constants.IMAGE_COMMIT_LEN or \
+            data[DESC_OFFSET] != BOOTLOADER_DESC_MAGIC:
         raise CheckError('%s isn\'t an ESP-IDF bootloader image' % path)
-    return struct.unpack_from('<I', data, BOOTLOADER_VERSION_OFFSET)[0]
+    return (struct.unpack_from('<I', data, BOOTLOADER_VERSION_OFFSET)[0],
+            image_commit(data, constants.BOOTLOADER_COMMIT_OFFSET, constants))
 
 
 def last_release(releases):
@@ -297,6 +307,26 @@ def changed(root, old, new, config):
         name in config and without_version_line(root, old, name) == without_version_line(root, new, name))]
 
 
+def released_commit(root, path, what, commit):
+    """The full ID of commit, the one in the last release's image at path."""
+    if not commit:
+        raise CheckError('The last release\'s %s, %s, doesn\'t contain its commit, so its sources can\'t '
+                         'be compared' % (what, path))
+    full = resolve(root, commit)
+    if full is None:
+        raise CheckError('The last release\'s %s, %s, was built from commit %s, which isn\'t in %s'
+                         % (what, path, commit, root))
+    return full
+
+
+def built_commit(root, path, commit):
+    """The full ID of commit, the one in the build's image at path."""
+    full = resolve(root, commit) if commit else None
+    if full is None:
+        raise CheckError('%s doesn\'t contain a commit in %s. Build the factory app again' % (path, root))
+    return full
+
+
 def check(root, model, factory_build, releases):
     """A message for each failure, none when the release can be published."""
     root = os.path.realpath(root)
@@ -304,34 +334,30 @@ def check(root, model, factory_build, releases):
     if last is None:
         return []
     last_app = os.path.join(last, 'factory.bin')
-    last_version, last_commit = factory_image(last_app)
-    last_boot = bootloader_version(os.path.join(last, 'bootloader.bin'))
-    if not last_commit:
-        raise CheckError('The last release\'s factory app, %s, doesn\'t contain its commit, so its sources can\'t '
-                         'be compared' % last_app)
-    old = resolve(root, last_commit)
-    if old is None:
-        raise CheckError('The last release\'s factory app, %s, was built from commit %s, which isn\'t in %s'
-                         % (last_app, last_commit, root))
+    last_boot = os.path.join(last, 'bootloader.bin')
+    last_app_version, last_app_commit = factory_image(last_app)
+    last_boot_version, last_boot_commit = bootloader_image(last_boot)
+    old_app = released_commit(root, last_app, 'factory app', last_app_commit)
+    old_boot = released_commit(root, last_boot, 'bootloader', last_boot_commit)
 
     with open(os.path.join(factory_build, 'project_description.json')) as f:
         app_bin = os.path.join(factory_build, json.load(f)['app_bin'])
-    version, commit = factory_image(app_bin)
-    boot = bootloader_version(os.path.join(factory_build, 'bootloader', 'bootloader.bin'))
-    new = resolve(root, commit) if commit else None
-    if new is None:
-        raise CheckError('%s doesn\'t contain a commit in %s. Build the factory app again' % (app_bin, root))
+    boot_bin = os.path.join(factory_build, 'bootloader', 'bootloader.bin')
+    app_version, app_commit = factory_image(app_bin)
+    boot_version, boot_commit = bootloader_image(boot_bin)
+    new_app = built_commit(root, app_bin, app_commit)
+    new_boot = built_commit(root, boot_bin, boot_commit)
 
     factory, bootloader, config = sources(root, factory_build, model)
-    names = changed(root, old, new, config)
     failures = []
     parts = (
-        ('factory app', factory, version, last_version, '%d.%d.%d', 'apps/factory/version'),
-        ('bootloader', bootloader, (boot,), (last_boot,), '%d',
+        ('factory app', factory, old_app, new_app, last_app_commit, app_version, last_app_version, '%d.%d.%d',
+         'apps/factory/version'),
+        ('bootloader', bootloader, old_boot, new_boot, last_boot_commit, (boot_version,), (last_boot_version,), '%d',
          'CONFIG_BOOTLOADER_PROJECT_VER in apps/factory/sdkconfig.defaults'),
     )
-    for what, part, now, before, form, where in parts:
-        found = [name for name in names if part.contains(name)]
+    for what, part, old, new, last_commit, now, before, form, where in parts:
+        found = [name for name in changed(root, old, new, config) if part.contains(name)]
         if found and now <= before:
             failures.append('The %s\'s sources have changed since the last release, version %s at commit %s, and '
                             'its version, %s in %s, isn\'t higher:\n  %s'

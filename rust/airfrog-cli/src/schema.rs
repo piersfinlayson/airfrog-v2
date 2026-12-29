@@ -9,8 +9,10 @@
 pub const IMAGE_MODEL_OFFSET: usize = 288;
 /// The offset of a factory app image's commit, after esp_app_desc_t.
 pub const IMAGE_COMMIT_OFFSET: usize = 288;
-/// The size of that commit, zero-padded ASCII.
+/// The size of an image's commit, zero-padded ASCII.
 pub const IMAGE_COMMIT_LEN: usize = 40;
+/// The offset of a bootloader image's commit, after esp_bootloader_desc_t.
+pub const BOOTLOADER_COMMIT_OFFSET: usize = 112;
 /// The project name in a factory app image's app description.
 pub const FACTORY_PROJECT: &str = "airfrog-factory";
 /// The start of the signature block after a signed file's image.

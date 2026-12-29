@@ -45,8 +45,10 @@ SERIAL_NUMBER_LEN = 16
 IMAGE_MODEL_OFFSET = 288
 # The offset of a factory app image's commit, after esp_app_desc_t.
 IMAGE_COMMIT_OFFSET = 288
-# The size of that commit, zero-padded ASCII.
+# The size of an image's commit, zero-padded ASCII.
 IMAGE_COMMIT_LEN = 40
+# The offset of a bootloader image's commit, after esp_bootloader_desc_t.
+BOOTLOADER_COMMIT_OFFSET = 112
 # The project name in a factory app image's app description.
 FACTORY_PROJECT = 'airfrog-factory'
 SSID_MAX = 32

@@ -68,6 +68,7 @@ pub struct Device {
     pub commit: String,
     pub factory_version: [u8; 3],
     pub factory_commit: String,
+    pub bootloader_commit: String,
     /// The SHA-256 of the running firmware image, which GET_FW_INFO reports.
     pub sha256: [u8; 32],
 
@@ -206,6 +207,7 @@ impl Default for Device {
             commit: "1a2b3c4d".to_string(),
             factory_version: [0, 2, 0],
             factory_commit: "5e6f7a8b".to_string(),
+            bootloader_commit: "9c0d1e2f".to_string(),
             sha256: [0xA5; 32],
             sta_state: awp::StaState::CONNECTED.0,
             rssi: -52,
@@ -505,6 +507,7 @@ impl Device {
                 text(&mut out, &self.commit);
                 out.extend_from_slice(&self.factory_version);
                 text(&mut out, &self.factory_commit);
+                text(&mut out, &self.bootloader_commit);
                 done(out)
             }
             Command::GET_WIFI_STA => {

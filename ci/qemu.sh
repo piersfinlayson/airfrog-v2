@@ -238,7 +238,7 @@ for i in range(2, len(sys.argv), 2):
     stop_qemu
 
     app="${build}/release/airfrog-${model}.bin"
-    for recovery_case in v2 button v1 fallback selected idle pattern damaged erased; do
+    for recovery_case in v2 button v1 fallback selected idle pattern damaged erased nocommit; do
         reboot=()
         case "${recovery_case}" in
             v2) flash ;;
@@ -263,6 +263,23 @@ for i in range(2, len(sys.argv), 2):
                 flash
                 python -c "import sys; open(sys.argv[1], 'wb').write(b'\xff' * 0x40000)" "${build}/erased.bin"
                 write_flash 0x10000 "${build}/erased.bin"
+                ;;
+            nocommit)
+                flash
+                # The released bootloader with zeros for its commit, and the
+                # image's checksum and SHA-256 to match.
+                python -c "import hashlib, sys
+sys.path.insert(0, sys.argv[1])
+import awp
+d = bytearray(open(sys.argv[2], 'rb').read())
+at = slice(awp.BOOTLOADER_COMMIT_OFFSET, awp.BOOTLOADER_COMMIT_OFFSET + awp.IMAGE_COMMIT_LEN)
+for byte in d[at]:
+    d[-33] ^= byte
+d[at] = bytes(awp.IMAGE_COMMIT_LEN)
+d[-32:] = hashlib.sha256(d[:-32]).digest()
+open(sys.argv[3], 'wb').write(d)" "${SCRIPT_DIR}" "${OUT}/${model}-factory/bootloader/bootloader.bin" \
+                    "${build}/nocommit.bin"
+                write_flash 0x0 "${build}/nocommit.bin"
                 ;;
         esac
         # QEMU starts the firmware once test/qemu_recovery.py connects to its

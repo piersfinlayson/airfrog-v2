@@ -419,6 +419,7 @@ The request has no fields.
 | 44 | variable | commit | Text. The git commit the firmware was built from, abbreviated, for example `1a2b3c4d`. Empty if none available |
 | | 3 | factory_version | The factory app's version: major, minor, patch. 0.0.0 if the factory app is missing, damaged or not Airfrog's |
 | | variable | factory_commit | Text. The git commit the factory app was built from, abbreviated. Empty if none available or factory_version is 0.0.0 |
+| | variable | bootloader_commit | Text. The git commit the bootloader was built from, abbreviated. Empty if none available |
 
 #### GET_WIFI_STA
 

@@ -116,19 +116,25 @@ fn factory_app(fw: &FwInfo) -> String {
     if fw.factory_version == [0; 3] {
         return text::inspect::UNKNOWN.to_string();
     }
-    let version = text::inspect::version(&fw.factory_version_text());
-    if fw.factory_commit.is_empty() {
+    version_with_commit(&fw.factory_version_text(), &fw.factory_commit)
+}
+
+/// `version` as displayed, with `commit` unless it's empty.
+fn version_with_commit(version: &str, commit: &str) -> String {
+    let version = text::inspect::version(version);
+    if commit.is_empty() {
         version
     } else {
-        text::inspect::with_commit(&version, &fw.factory_commit)
+        text::inspect::with_commit(&version, commit)
     }
 }
 
-/// The bootloader's version, or Unknown when Airfrog can't read it.
+/// The bootloader's version with its commit, or Unknown when Airfrog can't read
+/// it.
 fn bootloader(fw: &FwInfo) -> String {
     match fw.bootloader {
         0 => text::inspect::UNKNOWN.to_string(),
-        n => text::inspect::version(&n.to_string()),
+        n => version_with_commit(&n.to_string(), &fw.bootloader_commit),
     }
 }
 

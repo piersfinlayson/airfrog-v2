@@ -9,8 +9,10 @@
 #define AF_IMAGE_MODEL_OFFSET 288u
 // The offset of a factory app image's commit, after esp_app_desc_t.
 #define AF_IMAGE_COMMIT_OFFSET 288u
-// The size of that commit, zero-padded ASCII.
+// The size of an image's commit, zero-padded ASCII.
 #define AF_IMAGE_COMMIT_LEN 40u
+// The offset of a bootloader image's commit, after esp_bootloader_desc_t.
+#define AF_BOOTLOADER_COMMIT_OFFSET 112u
 // The project name in a factory app image's app description.
 #define AF_FACTORY_PROJECT "airfrog-factory"
 // The start of the signature block after a signed file's image.

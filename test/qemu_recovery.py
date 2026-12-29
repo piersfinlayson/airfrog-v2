@@ -23,6 +23,7 @@ Usage: qemu_recovery.py <port> <serial-port> <case>
   damaged   as pattern with the factory app damaged: the bootloader boots the
             slot otadata selects
   erased    the factory partition erased
+  nocommit  the released bootloader with zeros for its commit
 """
 
 import os
@@ -32,7 +33,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qemu_ws import (GET_EXTENSIONS, Client, check, extensions_of,  # noqa: E402
-                     ext_install, factory_built, factory_of, module_image, opened, wait_for_server)
+                     ext_install, factory_built, images_of, module_image, opened, wait_for_server)
 import qemu_ws  # noqa: E402
 from qemu_serial import SerialClient  # noqa: E402
 
@@ -48,9 +49,17 @@ def bootloader_version(serial):
     return struct.unpack("<H", p[4:6])[0] if t == qemu_ws.AIRFROG_CMD else None
 
 
-def factory_info(serial):
+def images(serial):
     t, p = serial.command(s.CMD_GET_FW_INFO)
-    return factory_of(p) if t == qemu_ws.AIRFROG_CMD else None
+    return (images_of(p) if t == qemu_ws.AIRFROG_CMD else None) or (None, None, None)
+
+
+def factory_info(serial):
+    return images(serial)[:2]
+
+
+def bootloader_commit(serial):
+    return images(serial)[2]
 
 
 NO_FACTORY = ((0, 0, 0), "")
@@ -76,10 +85,12 @@ serial = SerialClient(int(sys.argv[2]))
 if CASE == "v1":
     started(serial, SLOT_0)
     check(bootloader_version(serial) == 1, "GET_FW_INFO's bootloader version is 1")
+    check(bootloader_commit(serial) == "", "GET_FW_INFO's bootloader commit is empty under version 1")
 elif CASE == "v2":
     started(serial, SLOT_0)
     check(bootloader_version(serial) == 2, "GET_FW_INFO's bootloader version is 2")
     check(factory_info(serial) == factory_built(), "GET_FW_INFO's factory app version and commit")
+    check(bootloader_commit(serial) == factory_built()[1], "GET_FW_INFO's bootloader commit")
     check(not serial.seen("Recovery boot"), "a normal boot isn't a recovery boot")
     check(wait_for_server(), "the HTTP server answers")
     c = opened(Client())
@@ -124,6 +135,10 @@ elif CASE == "damaged":
 elif CASE == "erased":
     started(serial, SLOT_0)
     check(factory_info(serial) == NO_FACTORY, "GET_FW_INFO's factory app is 0.0.0 without a commit when erased")
+elif CASE == "nocommit":
+    started(serial, SLOT_0)
+    check(bootloader_version(serial) == 2, "GET_FW_INFO's bootloader version is 2")
+    check(bootloader_commit(serial) == "", "GET_FW_INFO's bootloader commit is empty when the image lacks one")
 else:
     sys.exit(f"Unknown case {CASE}")
 

@@ -321,20 +321,9 @@ bool af_version_parse(const char *s, size_t max, uint32_t version[3]) {
     return part == 2 && digits > 0;
 }
 
-void af_factory_info(const char *project, const char *version_text,
-                     const uint8_t *image_commit, uint8_t version[3],
-                     char commit[AF_COMMIT_MAX + 1]) {
-    memset(version, 0, 3);
+void af_image_commit_parse(const uint8_t *image_commit,
+                           char commit[AF_COMMIT_MAX + 1]) {
     commit[0] = '\0';
-    if (strncmp(project, AF_FACTORY_PROJECT, AF_IMAGE_VERSION_LEN) != 0) {
-        return;
-    }
-    uint32_t v[3];
-    if (af_version_parse(version_text, AF_IMAGE_VERSION_LEN, v)) {
-        for (int i = 0; i < 3; i++) {
-            version[i] = (uint8_t)v[i];
-        }
-    }
     size_t n = 0;
     while (n < AF_IMAGE_COMMIT_LEN &&
            ((image_commit[n] >= '0' && image_commit[n] <= '9') ||
@@ -351,6 +340,23 @@ void af_factory_info(const char *project, const char *version_text,
     }
     memcpy(commit, image_commit, n);
     commit[n] = '\0';
+}
+
+void af_factory_info(const char *project, const char *version_text,
+                     const uint8_t *image_commit, uint8_t version[3],
+                     char commit[AF_COMMIT_MAX + 1]) {
+    memset(version, 0, 3);
+    commit[0] = '\0';
+    if (strncmp(project, AF_FACTORY_PROJECT, AF_IMAGE_VERSION_LEN) != 0) {
+        return;
+    }
+    uint32_t v[3];
+    if (af_version_parse(version_text, AF_IMAGE_VERSION_LEN, v)) {
+        for (int i = 0; i < 3; i++) {
+            version[i] = (uint8_t)v[i];
+        }
+    }
+    af_image_commit_parse(image_commit, commit);
 }
 
 static size_t hw_info(const af_platform_t *pf, uint8_t *r) {
@@ -386,7 +392,8 @@ static size_t fw_info(const af_platform_t *pf, uint8_t *r) {
                put_text_max(r + AF_FW_INFO_HEAD, info.commit, AF_COMMIT_MAX);
     memcpy(r + n, info.factory_version, 3);
     n += 3;
-    return n + put_text_max(r + n, info.factory_commit, AF_COMMIT_MAX);
+    n += put_text_max(r + n, info.factory_commit, AF_COMMIT_MAX);
+    return n + put_text_max(r + n, info.bootloader_commit, AF_COMMIT_MAX);
 }
 
 static size_t wifi_sta(const af_platform_t *pf, uint8_t *r) {

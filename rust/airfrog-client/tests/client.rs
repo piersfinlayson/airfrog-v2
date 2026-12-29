@@ -924,6 +924,7 @@ async fn fw_info_reads_the_firmware_and_the_factory_app() {
             commit: "abcdef12".to_string(),
             factory_version: [1, 2, 3],
             factory_commit: "34567890".to_string(),
+            bootloader_commit: "4567890a".to_string(),
             ..Device::default()
         },
         ..Config::default()
@@ -935,6 +936,7 @@ async fn fw_info_reads_the_firmware_and_the_factory_app() {
     assert_eq!(fw.commit, "abcdef12");
     assert_eq!(fw.factory_version_text(), "1.2.3");
     assert_eq!(fw.factory_commit, "34567890");
+    assert_eq!(fw.bootloader_commit, "4567890a");
 }
 
 #[tokio::test]
