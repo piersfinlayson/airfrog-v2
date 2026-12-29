@@ -324,6 +324,12 @@ fn text(out: &mut Vec<u8>, t: &str) {
     out.extend_from_slice(t.as_bytes());
 }
 
+/// Writes a list entry or embedded structure, after its 2-byte length.
+fn sized(out: &mut Vec<u8>, entry: &[u8]) {
+    out.extend_from_slice(&(entry.len() as u16).to_le_bytes());
+    out.extend_from_slice(entry);
+}
+
 fn text_list(list: &[String]) -> Vec<u8> {
     let mut out = (list.len() as u16).to_le_bytes().to_vec();
     for t in list {
@@ -673,9 +679,10 @@ impl Device {
                 empty(&r)?;
                 let mut out = (self.boards.len() as u16).to_le_bytes().to_vec();
                 for (id, target, name) in &self.boards {
-                    out.extend_from_slice(&id.to_le_bytes());
-                    text(&mut out, target);
-                    text(&mut out, name);
+                    let mut entry = id.to_le_bytes().to_vec();
+                    text(&mut entry, target);
+                    text(&mut entry, name);
+                    sized(&mut out, &entry);
                 }
                 done(out)
             }
@@ -868,8 +875,9 @@ impl Device {
                 };
                 out.extend_from_slice(&(networks.len() as u16).to_le_bytes());
                 for n in networks {
-                    out.extend_from_slice(&[n.rssi as u8, n.security, 6, 0]);
-                    text(&mut out, &n.ssid);
+                    let mut entry = vec![n.rssi as u8, n.security, 6, 0];
+                    text(&mut entry, &n.ssid);
+                    sized(&mut out, &entry);
                 }
                 done(out)
             }
@@ -898,12 +906,14 @@ impl Device {
                 empty(&r)?;
                 let mut out = (self.extensions.len() as u16).to_le_bytes().to_vec();
                 for e in &self.extensions {
-                    out.extend_from_slice(&e.flags.to_le_bytes());
-                    out.extend_from_slice(&e.wasm_state.to_le_bytes());
-                    out.extend_from_slice(&e.wasm_reason.to_le_bytes());
-                    out.extend_from_slice(awp::EXT_IMAGE_MAGIC.as_bytes());
-                    out.extend_from_slice(&[0; awp::EXT_IMAGE_HEAD - 4]);
-                    text(&mut out, &e.name);
+                    let mut header = awp::EXT_IMAGE_MAGIC.as_bytes().to_vec();
+                    header.resize(awp::EXT_IMAGE_HEAD, 0);
+                    text(&mut header, &e.name);
+                    let mut entry = e.flags.to_le_bytes().to_vec();
+                    entry.extend_from_slice(&e.wasm_state.to_le_bytes());
+                    entry.extend_from_slice(&e.wasm_reason.to_le_bytes());
+                    sized(&mut entry, &header);
+                    sized(&mut out, &entry);
                 }
                 done(out)
             }

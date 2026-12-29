@@ -357,19 +357,25 @@ def texts_of(p):
     return out
 
 
+def entries_of(p):
+    """The list entries filling p, each without its 2-byte length."""
+    out, pos = [], 0
+    while pos < len(p):
+        n, = struct.unpack("<H", p[pos:pos + 2])
+        out.append(p[pos + 2:pos + 2 + n])
+        pos += 2 + n
+    return out
+
+
 def boards_of(p):
     """GET_BOARDS's entries as (board, target, name), or None when the count
     doesn't match the entries."""
     count, = struct.unpack("<H", p[:2])
-    entries, pos = [], 2
-    while pos < len(p):
-        board, n = struct.unpack("<IH", p[pos:pos + 6])
-        target = p[pos + 6:pos + 6 + n].decode()
-        pos += 6 + n
-        n, = struct.unpack("<H", p[pos:pos + 2])
-        entries.append((board, target, p[pos + 2:pos + 2 + n].decode()))
-        pos += 2 + n
-    return entries if len(entries) == count and pos == len(p) else None
+    entries = []
+    for e in entries_of(p[2:]):
+        board, = struct.unpack("<I", e[:4])
+        entries.append((board, *texts_of(e[4:])))
+    return entries if len(entries) == count else None
 
 
 def package(name):
@@ -419,21 +425,30 @@ def ext_install(c, image, flags=0, digest=None, key="release"):
 
 def extensions_of(p):
     """GET_EXTENSIONS's entries as (flags, wasm_state, wasm_reason, header),
-    or None when the count doesn't match the entries."""
+    or None when the count or a length doesn't match."""
     count, = struct.unpack("<H", p[:2])
-    entries, pos = [], 2
-    while pos + 36 <= len(p):
-        flags, state, reason = struct.unpack("<HHH", p[pos:pos + 6])
-        header = header_of(p[pos + 6:])
+    entries = []
+    for e in entries_of(p[2:]):
+        flags, state, reason, n = struct.unpack("<HHHH", e[:8])
+        header = e[8:]
+        if not n == len(header) == len(header_of(header)):
+            return None
         entries.append((flags, state, reason, header))
-        pos += 6 + len(header)
-    return entries if len(entries) == count and pos == len(p) else None
+    return entries if len(entries) == count else None
+
+
+def set_extensions_fields(entries):
+    """SET_EXTENSIONS's fields for (flags, name) entries."""
+    out = struct.pack("<H", len(entries))
+    for flags, name in entries:
+        entry = struct.pack("<HH", flags, 0) + text(name)
+        out += struct.pack("<H", len(entry)) + entry
+    return out
 
 
 def set_extensions(c, entries):
     """SET_EXTENSIONS with (flags, name) entries."""
-    return c.command(SET_EXTENSIONS, struct.pack("<H", len(entries)) + b"".join(
-        struct.pack("<HH", flags, 0) + text(name) for flags, name in entries))
+    return c.command(SET_EXTENSIONS, set_extensions_fields(entries))
 
 
 SETTINGS_RECOVERY = struct.pack("<IHHHHIHH", 0, 0xFFFF, 1000, 1, 0, 3600, 10, 0)
@@ -660,6 +675,21 @@ def extension_tests():
     check(error_of(t, p) == OUT_OF_RANGE, "SET_EXTENSIONS with a reserved flag is OUT_OF_RANGE")
     t, p = set_extensions(c, [(TAB, b"qemu-other")])
     check(error_of(t, p) == OUT_OF_RANGE, "SET_EXTENSIONS without every extension is OUT_OF_RANGE")
+
+    # A wrong entry length closes the connection and changes nothing.
+    fields = set_extensions_fields([(0, b"qemu-test"), (0, b"qemu-other")])
+    n, = struct.unpack("<H", fields[2:4])
+    first, rest = fields[4:4 + n], fields[4 + n:]
+    for length, entry, what in ((n - 1, first[:-1], "shorter than its fields"),
+                                (n + 1, first + b"\0", "longer than its fields"),
+                                (len(fields), first, "past the message")):
+        f = opened(Client())
+        f.send(AIRFROG_CMD, struct.pack("<H", SET_EXTENSIONS) + fields[:2] +
+               struct.pack("<H", length) + entry + rest)
+        check(f.closed_with() == 4000, f"SET_EXTENSIONS with an entry length {what} closes with 4000")
+    t, p = c.command(GET_EXTENSIONS)
+    check(extensions_of(p) == [(TAB | UNSIGNED, 0, 0, header_of(other)), (0, 0, 0, header_of(v1))],
+          "the list is unchanged after them")
 
     # An update keeps the list position and the Tab checkbox, and replaces
     # UNSIGNED.

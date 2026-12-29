@@ -396,3 +396,125 @@ async fn the_led_commands_work_over_serial() {
     );
     assert_eq!(device.lock().unwrap().device.locates, 1);
 }
+
+/// `bytes` after their 2-byte length, as a list entry and a text are.
+fn sized(bytes: &[u8]) -> Vec<u8> {
+    let mut out = (bytes.len() as u16).to_le_bytes().to_vec();
+    out.extend_from_slice(bytes);
+    out
+}
+
+/// A GET_BOARDS entry.
+fn board_entry(id: u32, name: &str) -> Vec<u8> {
+    let mut e = id.to_le_bytes().to_vec();
+    e.extend(sized(b"One ROM"));
+    e.extend(sized(name.as_bytes()));
+    e
+}
+
+/// A WIFI_SCAN entry for a network with a password.
+fn network_entry(rssi: i8, ssid: &str) -> Vec<u8> {
+    let mut e = vec![rssi as u8, 1, 6, 0];
+    e.extend(sized(ssid.as_bytes()));
+    e
+}
+
+/// An extension image header without its reserved values, followed by
+/// `extra`.
+fn extension_header(name: &str, extra: &[u8]) -> Vec<u8> {
+    let mut header = vec![0; 28];
+    header.extend(sized(name.as_bytes()));
+    header.extend_from_slice(extra);
+    header
+}
+
+/// A GET_EXTENSIONS entry with the Tab checkbox ticked.
+fn extension_entry(header: &[u8]) -> Vec<u8> {
+    let mut e = vec![1, 0, 0, 0, 0, 0];
+    e.extend(sized(header));
+    e
+}
+
+/// A list response: `head`, the count, then each entry after its length.
+fn list(head: &[u8], entries: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = head.to_vec();
+    out.extend((entries.len() as u16).to_le_bytes());
+    for e in entries {
+        out.extend(sized(e));
+    }
+    out
+}
+
+/// WIFI_SCAN's state done.
+const SCAN_DONE: [u8; 2] = [2, 0];
+
+/// A connection whose every AIRFROG_CMD response is `response`.
+async fn responding(response: Vec<u8>) -> Airfrog {
+    connect(airfrog(move |_| {
+        line(MessageType::AIRFROG_CMD.0, RESPONSE, &response)
+    }))
+    .await
+}
+
+fn longer(mut entry: Vec<u8>) -> Vec<u8> {
+    entry.extend_from_slice(b"new");
+    entry
+}
+
+fn shorter(mut entry: Vec<u8>) -> Vec<u8> {
+    entry.pop();
+    entry
+}
+
+#[tokio::test]
+async fn bytes_after_a_list_entrys_fields_are_skipped() {
+    let boards = [
+        longer(board_entry(1, "fire-24-e")),
+        board_entry(2, "fire-28-c"),
+    ];
+    let a = responding(list(&[], &boards)).await;
+    let found = a.boards().await.unwrap();
+    let names: Vec<_> = found.iter().map(|b| (b.id, b.name.as_str())).collect();
+    assert_eq!(names, [(1, "fire-24-e"), (2, "fire-28-c")]);
+
+    let networks = [
+        longer(network_entry(-40, "first")),
+        network_entry(-50, "second"),
+    ];
+    let a = responding(list(&SCAN_DONE, &networks)).await;
+    let (_, found) = a.wifi_scan(false).await.unwrap();
+    let found: Vec<_> = found.iter().map(|n| (n.rssi, n.ssid.as_str())).collect();
+    assert_eq!(found, [(-40, "first"), (-50, "second")]);
+
+    let extensions = [
+        longer(extension_entry(&extension_header("hello", b"new"))),
+        extension_entry(&extension_header("other", b"")),
+    ];
+    let a = responding(list(&[], &extensions)).await;
+    let found = a.extensions().await.unwrap();
+    let found: Vec<_> = found.iter().map(|e| (e.name.as_str(), e.tab)).collect();
+    assert_eq!(found, [("hello", true), ("other", true)]);
+}
+
+/// A second entry follows each short one, so its bytes are there to read.
+#[tokio::test]
+async fn an_entry_shorter_than_its_fields_is_an_invalid_message() {
+    let invalid = |e: AirfrogError| assert!(matches!(e, AirfrogError::InvalidMessage(_)), "{e:?}");
+
+    let boards = [shorter(board_entry(1, "a")), board_entry(2, "b")];
+    let a = responding(list(&[], &boards)).await;
+    invalid(a.boards().await.unwrap_err());
+
+    let networks = [shorter(network_entry(-40, "a")), network_entry(-50, "b")];
+    let a = responding(list(&SCAN_DONE, &networks)).await;
+    invalid(a.wifi_scan(false).await.unwrap_err());
+
+    let good = extension_entry(&extension_header("b", b""));
+    for short in [
+        shorter(extension_entry(&extension_header("a", b""))),
+        extension_entry(&shorter(extension_header("a", b""))),
+    ] {
+        let a = responding(list(&[], &[short, good.clone()])).await;
+        invalid(a.extensions().await.unwrap_err());
+    }
+}

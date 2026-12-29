@@ -1232,20 +1232,29 @@ static void test_cmd_get_extensions(void) {
     CHECK(ok(cmd_install(AF_EXT_FLAG_UNSIGNED)));
     CHECK(ok(cmd(AF_CMD_GET_EXTENSIONS, NULL, 0)));
     size_t h1 = AF_EXT_IMAGE_HEAD + 2 + 1, h2 = AF_EXT_IMAGE_HEAD + 2 + 8;
-    CHECK(resp_len == 2 + 6 + h1 + 6 + h2 && resp[0] == 2 && resp[1] == 0);
+    // Each entry and each header has a 2-byte length before it.
+    size_t head = AF_EXTENSION_ENTRY_HEAD + 2;
+    CHECK(resp_len == 2 + 2 + head + h1 + 2 + head + h2 && resp[0] == 2 &&
+          resp[1] == 0);
     const uint8_t *e = resp + AF_EXTENSIONS_HEAD;
+    CHECK(af_get16(e) == head + h1);
+    e += 2;
     CHECK(e[0] == AF_EXT_FLAG_TAB && e[1] == 0 && e[2] == 0 && e[3] == 0 &&
           e[4] == 0 && e[5] == 0);
-    CHECK(memcmp(e + AF_EXTENSION_ENTRY_HEAD, first.data, h1) == 0);
-    e += AF_EXTENSION_ENTRY_HEAD + h1;
+    CHECK(af_get16(e + AF_EXTENSION_ENTRY_HEAD) == h1);
+    CHECK(memcmp(e + head, first.data, h1) == 0);
+    e += head + h1;
+    CHECK(af_get16(e) == head + h2);
+    e += 2;
     CHECK(e[0] == AF_EXT_FLAG_UNSIGNED && e[2] == 0 && e[4] == 0);
-    CHECK(memcmp(e + AF_EXTENSION_ENTRY_HEAD, img.data, h2) == 0);
+    CHECK(af_get16(e + AF_EXTENSION_ENTRY_HEAD) == h2);
+    CHECK(memcmp(e + head, img.data, h2) == 0);
 
     // An extension with a module, installed by firmware with WAMR.
     add_module(fake.flash + ext("a")->offset, ext("a")->size);
     restart();
     CHECK(ok(cmd(AF_CMD_GET_EXTENSIONS, NULL, 0)));
-    e = resp + AF_EXTENSIONS_HEAD;
+    e = resp + AF_EXTENSIONS_HEAD + 2;
     CHECK(e[2] == AF_WASM_STATE_NOT_STARTED && e[3] == 0 &&
           e[4] == AF_WASM_REASON_OTHER_WAMR_VERSION && e[5] == 0);
 }
@@ -1351,10 +1360,13 @@ static size_t set_req(uint8_t *f, const char *const *names_in,
     put16(f, (uint16_t)count);
     size_t n = AF_SET_EXTENSIONS_HEAD;
     for (size_t i = 0; i < count; i++) {
-        put16(f + n, flags[i]);
-        put16(f + n + 2, reserved);
-        n += AF_SET_EXTENSIONS_ENTRY_HEAD;
-        n += name_field(f + n, names_in[i]);
+        uint8_t *e = f + n + 2;
+        put16(e, flags[i]);
+        put16(e + 2, reserved);
+        size_t len = AF_SET_EXTENSIONS_ENTRY_HEAD;
+        len += name_field(e + len, names_in[i]);
+        put16(f + n, (uint16_t)len);
+        n += 2 + len;
     }
     return n;
 }
@@ -1401,6 +1413,63 @@ static void test_cmd_set_extensions(void) {
     CHECK(failed(cmd(AF_CMD_SET_EXTENSIONS, f, set_req(f, ba, tab_none, 0, 2)),
                  AF_ERR_INTERNAL_ERROR));
     fake.fail_save = false;
+}
+
+// Whether the request closes the connection and leaves the list of
+// test_cmd_set_extensions_entry_lengths() as it was.
+static bool closes_unchanged(const uint8_t *f, size_t n) {
+    return cmd(AF_CMD_SET_EXTENSIONS, f, n).close &&
+           strcmp(names(), "b a") == 0 && ext("a")->flags == 0 &&
+           ext("b")->flags == 0;
+}
+
+static void test_cmd_set_extensions_entry_lengths(void) {
+    cmd_init();
+    make(&img, (spec_t){.name = "b"});
+    CHECK(ok(cmd_install(0)));
+    make(&img, (spec_t){.name = "a"});
+    CHECK(ok(cmd_install(0)));
+    // The request would put "a" first and tick its checkbox.
+    const char *ab[] = {"a", "b"};
+    const uint16_t flags[] = {AF_SET_EXT_FLAG_TAB, 0};
+    uint8_t f[64];
+    size_t n = set_req(f, ab, flags, 0, 2);
+    size_t at = AF_SET_EXTENSIONS_HEAD;
+    for (unsigned i = 0; i < 2; i++) {
+        uint16_t len = af_get16(f + at);
+        size_t end = at + 2 + len;
+
+        // Past the end of the message.
+        put16(f + at, (uint16_t)(n - at - 1));
+        CHECK(closes_unchanged(f, n));
+        put16(f + at, 0xFFFF);
+        CHECK(closes_unchanged(f, n));
+
+        // Shorter than the fields, and shorter than the fixed ones.
+        put16(f + at, len - 1);
+        CHECK(closes_unchanged(f, n));
+        put16(f + at, AF_SET_EXTENSIONS_ENTRY_HEAD - 1);
+        CHECK(closes_unchanged(f, n));
+        put16(f + at, 0);
+        CHECK(closes_unchanged(f, n));
+
+        // One byte more than the fields, then one less, with the message's
+        // length to match.
+        uint8_t wrong[64];
+        memcpy(wrong, f, end);
+        wrong[end] = 0;
+        memcpy(wrong + end + 1, f + end, n - end);
+        put16(wrong + at, len + 1);
+        CHECK(closes_unchanged(wrong, n + 1));
+        memcpy(wrong + end - 1, f + end, n - end);
+        put16(wrong + at, len - 1);
+        CHECK(closes_unchanged(wrong, n - 1));
+
+        put16(f + at, len);
+        at = end;
+    }
+    CHECK(at == n);
+    CHECK(ok(cmd(AF_CMD_SET_EXTENSIONS, f, n)) && strcmp(names(), "a b") == 0);
 }
 
 // A list that doesn't fit its storage fails with NO_SPACE and nothing
@@ -1572,7 +1641,8 @@ static void test_serial_install(void) {
     CHECK(serial_cmd(AF_CMD_EXT_FINISH, NULL, 0) == AF_MSG_AIRFROG_CMD &&
           resp_len == 0);
     CHECK(serial_cmd(AF_CMD_GET_EXTENSIONS, NULL, 0) == AF_MSG_AIRFROG_CMD &&
-          resp[0] == 1 && resp_len == 2 + 6 + AF_EXT_IMAGE_HEAD + 2 + 7);
+          resp[0] == 1 && resp_len == 2 + 2 + AF_EXTENSION_ENTRY_HEAD + 2 +
+                          AF_EXT_IMAGE_HEAD + 2 + 7);
     size_t n = name_field(f, "serial1");
     CHECK(serial_cmd(AF_CMD_GET_EXTENSION_METADATA, f, n) == AF_MSG_AIRFROG_CMD &&
           resp_len == 50);
@@ -1958,6 +2028,7 @@ int main(void) {
     RUN(test_cmd_install);
     RUN(test_cmd_remove);
     RUN(test_cmd_set_extensions);
+    RUN(test_cmd_set_extensions_entry_lengths);
     RUN(test_cmd_list_full);
     RUN(test_cmd_most_extensions);
     RUN(test_cmd_metadata);

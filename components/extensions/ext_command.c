@@ -7,9 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Reads a text field at *pos. Returns false when it runs past len.
-static bool get_text(const uint8_t *p, size_t len, size_t *pos,
-                     const char **s, size_t *n) {
+// Reads a variable-length field at *pos. Returns false when it runs past len.
+static bool get_field(const uint8_t *p, size_t len, size_t *pos,
+                      const uint8_t **s, size_t *n) {
     if (len - *pos < 2) {
         return false;
     }
@@ -18,8 +18,19 @@ static bool get_text(const uint8_t *p, size_t len, size_t *pos,
     if (len - *pos < *n) {
         return false;
     }
-    *s = (const char *)p + *pos;
+    *s = p + *pos;
     *pos += *n;
+    return true;
+}
+
+// get_field() for a text field.
+static bool get_text(const uint8_t *p, size_t len, size_t *pos,
+                     const char **s, size_t *n) {
+    const uint8_t *field;
+    if (!get_field(p, len, pos, &field, n)) {
+        return false;
+    }
+    *s = (const char *)field;
     return true;
 }
 
@@ -37,7 +48,7 @@ static af_ext_result_t list(const af_ext_store_t *store,
     af_ext_entry_t e;
     for (size_t i = 0; i < count; i++) {
         af_ext_entry(store, i, &e);
-        len += AF_EXTENSION_ENTRY_HEAD + e.header_len;
+        len += 2 + AF_EXTENSION_ENTRY_HEAD + 2 + e.header_len;
     }
     uint8_t *msg = malloc(AF_HEADER_LEN + len);
     if (!msg) {
@@ -48,13 +59,18 @@ static af_ext_result_t list(const af_ext_store_t *store,
     size_t pos = AF_EXTENSIONS_HEAD;
     for (size_t i = 0; i < count; i++) {
         af_ext_entry(store, i, &e);
-        af_put16(r + pos + AF_EXTENSION_ENTRY_FLAGS_OFFSET, e.flags);
-        af_put16(r + pos + AF_EXTENSION_ENTRY_WASM_STATE_OFFSET,
+        size_t entry_len = AF_EXTENSION_ENTRY_HEAD + 2 + e.header_len;
+        af_put16(r + pos, (uint16_t)entry_len);
+        uint8_t *entry = r + pos + 2;
+        af_put16(entry + AF_EXTENSION_ENTRY_FLAGS_OFFSET, e.flags);
+        af_put16(entry + AF_EXTENSION_ENTRY_WASM_STATE_OFFSET,
                  (uint16_t)e.wasm_state);
-        af_put16(r + pos + AF_EXTENSION_ENTRY_WASM_REASON_OFFSET,
+        af_put16(entry + AF_EXTENSION_ENTRY_WASM_REASON_OFFSET,
                  (uint16_t)e.wasm_reason);
-        memcpy(r + pos + AF_EXTENSION_ENTRY_HEAD, e.header, e.header_len);
-        pos += AF_EXTENSION_ENTRY_HEAD + e.header_len;
+        uint8_t *header = entry + AF_EXTENSION_ENTRY_HEAD;
+        af_put16(header, (uint16_t)e.header_len);
+        memcpy(header + 2, e.header, e.header_len);
+        pos += 2 + entry_len;
     }
     result->msg = msg;
     result->len = len;
@@ -84,9 +100,9 @@ static bool set_list(af_ext_store_t *store, const uint8_t *p, size_t len,
         return false;
     }
     size_t count = af_get16(p + AF_SET_EXTENSIONS_COUNT_OFFSET);
-    // Each entry is at least its head and a text field's length.
+    // Each entry is at least its length, its head and its name's length.
     if (count > (len - AF_SET_EXTENSIONS_HEAD) /
-                    (AF_SET_EXTENSIONS_ENTRY_HEAD + 2u)) {
+                    (2u + AF_SET_EXTENSIONS_ENTRY_HEAD + 2u)) {
         return false;
     }
     af_ext_order_t *order = calloc(count ? count : 1, sizeof(*order));
@@ -97,13 +113,18 @@ static bool set_list(af_ext_store_t *store, const uint8_t *p, size_t len,
     size_t pos = AF_SET_EXTENSIONS_HEAD;
     bool length_ok = true;
     for (size_t i = 0; i < count && length_ok; i++) {
-        length_ok = len - pos >= AF_SET_EXTENSIONS_ENTRY_HEAD;
+        const uint8_t *entry;
+        size_t entry_len;
+        size_t at = AF_SET_EXTENSIONS_ENTRY_HEAD;
+        // The entry ends where its name does.
+        length_ok = get_field(p, len, &pos, &entry, &entry_len) &&
+                    entry_len >= AF_SET_EXTENSIONS_ENTRY_HEAD &&
+                    get_text(entry, entry_len, &at, &order[i].name,
+                             &order[i].name_len) &&
+                    at == entry_len;
         if (length_ok) {
             order[i].flags =
-                af_get16(p + pos + AF_SET_EXTENSIONS_ENTRY_FLAGS_OFFSET);
-            pos += AF_SET_EXTENSIONS_ENTRY_HEAD;
-            length_ok = get_text(p, len, &pos, &order[i].name,
-                                 &order[i].name_len);
+                af_get16(entry + AF_SET_EXTENSIONS_ENTRY_FLAGS_OFFSET);
         }
     }
     length_ok = length_ok && pos == len;

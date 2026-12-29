@@ -339,23 +339,39 @@ pub struct RgbFlags {
 struct Fields<'a> {
     p: &'a [u8],
     at: usize,
+    response_len: usize,
 }
 
 impl<'a> Fields<'a> {
     fn new(p: &'a [u8]) -> Self {
-        Self { p, at: 0 }
+        Self {
+            p,
+            at: 0,
+            response_len: p.len(),
+        }
     }
 
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let bytes = self.p.get(self.at..self.at + n).ok_or_else(|| {
-            AirfrogError::InvalidMessage(format!("{}-byte AIRFROG_CMD response", self.p.len()))
+            AirfrogError::InvalidMessage(format!("{}-byte AIRFROG_CMD response", self.response_len))
         })?;
         self.at += n;
         Ok(bytes)
     }
 
     fn at(p: &'a [u8], at: usize) -> Self {
-        Self { p, at }
+        Self { at, ..Self::new(p) }
+    }
+
+    /// The fields of the next list entry or embedded structure, after its
+    /// 2-byte length.  Bytes of it that aren't read are skipped.
+    fn sized(&mut self) -> Result<Self> {
+        let len = usize::from(self.u16()?);
+        Ok(Self {
+            p: self.take(len)?,
+            at: 0,
+            response_len: self.response_len,
+        })
     }
 
     fn u8(&mut self) -> Result<u8> {
@@ -661,10 +677,11 @@ impl Airfrog {
         let count = f.u16()?;
         (0..count)
             .map(|_| {
+                let mut e = f.sized()?;
                 Ok(Board {
-                    id: f.u32()?,
-                    target: f.text()?,
-                    name: f.text()?,
+                    id: e.u32()?,
+                    target: e.text()?,
+                    name: e.text()?,
                 })
             })
             .collect()
@@ -796,19 +813,20 @@ impl Airfrog {
         let count = f.u16()?;
         let networks = (0..count)
             .map(|_| {
-                let rssi = f.u8()? as i8;
-                let security = match f.u8()? {
+                let mut e = f.sized()?;
+                let rssi = e.u8()? as i8;
+                let security = match e.u8()? {
                     SECURITY_OPEN => Security::Open,
                     SECURITY_PASSWORD => Security::Password,
                     _ => Security::Unsupported,
                 };
-                let channel = f.u8()?;
-                f.u8()?;
+                let channel = e.u8()?;
+                e.u8()?;
                 Ok(Network {
                     rssi,
                     security,
                     channel,
-                    ssid: f.text()?,
+                    ssid: e.text()?,
                 })
             })
             .collect::<Result<_>>()?;
@@ -862,12 +880,14 @@ impl Airfrog {
         let count = f.u16()?;
         (0..count)
             .map(|_| {
-                let flags = f.u16()?;
-                let wasm_state = WasmState::from(f.u16()?);
-                let wasm_reason = f.u16()?;
-                f.take(EXT_IMAGE_HEAD)?;
+                let mut e = f.sized()?;
+                let flags = e.u16()?;
+                let wasm_state = WasmState::from(e.u16()?);
+                let wasm_reason = e.u16()?;
+                let mut header = e.sized()?;
+                header.take(EXT_IMAGE_HEAD)?;
                 Ok(Extension {
-                    name: f.text()?,
+                    name: header.text()?,
                     tab: flags & EXT_TAB != 0,
                     unsigned: flags & EXT_UNSIGNED != 0,
                     wasm_state,

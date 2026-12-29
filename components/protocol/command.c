@@ -797,13 +797,16 @@ static status_t wifi_scan(const af_platform_t *pf, const uint8_t *p,
     size_t n = AF_SCAN_HEAD;
     for (unsigned i = 0; i < scan.count; i++) {
         const af_network_t *net = &scan.networks[i];
-        uint8_t *e = r + n;
+        uint8_t *e = r + n + 2;
         e[AF_NETWORK_RSSI_OFFSET] = (uint8_t)net->rssi;
         e[AF_NETWORK_SECURITY_OFFSET] = net->security;
         e[AF_NETWORK_CHANNEL_OFFSET] = net->channel;
         e[AF_NETWORK_RESERVED_OFFSET] = 0;
-        n += AF_NETWORK_HEAD +
-             put_text_max(e + AF_NETWORK_HEAD, net->ssid, AF_SSID_MAX);
+        size_t entry = AF_NETWORK_HEAD +
+                       put_text_max(e + AF_NETWORK_HEAD, net->ssid,
+                                    AF_SSID_MAX);
+        af_put16(r + n, (uint16_t)entry);
+        n += 2 + entry;
     }
     *out = n;
     return ST_OK;

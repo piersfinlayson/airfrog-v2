@@ -216,10 +216,13 @@ size_t af_boards_payload(uint8_t *out) {
     af_put16(out + AF_BOARDS_COUNT_OFFSET, (uint16_t)count);
     size_t n = AF_BOARDS_HEAD;
     for (size_t i = 0; i < count; i++) {
-        af_put32(out + n + AF_BOARD_ENTRY_BOARD_OFFSET, boards[i].id);
-        n += AF_BOARD_ENTRY_HEAD;
-        n += af_put_text(out + n, boards[i].target);
-        n += af_put_text(out + n, boards[i].name);
+        uint8_t *e = out + n + 2;
+        af_put32(e + AF_BOARD_ENTRY_BOARD_OFFSET, boards[i].id);
+        size_t len = AF_BOARD_ENTRY_HEAD;
+        len += af_put_text(e + len, boards[i].target);
+        len += af_put_text(e + len, boards[i].name);
+        af_put16(out + n, (uint16_t)len);
+        n += 2 + len;
     }
     return n;
 }

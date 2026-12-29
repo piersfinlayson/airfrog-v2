@@ -30,6 +30,8 @@ Airfrog's services.
 - Fields follow each other in the order listed, without padding.
 - Multi-byte values are little-endian unless a field states otherwise.
 - A variable-length field is a 2-byte length followed by that many bytes.
+- A list is a 2-byte count, then that many entries. Each entry is a fixed size,
+  or a 2-byte length followed by that many bytes.
 - Text is UTF-8.
 - A field of size "rest" extends to the end of the message.
 
@@ -573,7 +575,7 @@ The request has no fields.
 | Offset | Size | Field | Description |
 |---|---|---|---|
 | 0 | 2 | count | Number of aliases, 0 to 4 |
-| 2 | variable | alias | Text. Repeated count times |
+| 2 | list | alias | Text. Repeated count times |
 
 #### SET_HOST_ALIASES
 
@@ -627,7 +629,7 @@ The request has no fields.
 | Offset | Size | Field | Description |
 |---|---|---|---|
 | 0 | 2 | count | Number of websites, 0 to 8 |
-| 2 | variable | website | Text. Repeated count times |
+| 2 | list | website | Text. Repeated count times |
 
 #### SET_AUTHORISED_WEBSITES
 
@@ -682,7 +684,7 @@ GET_BOARDS lists the boards Airfrog supports. The request has no fields.
 | Offset | Size | Field | Description |
 |---|---|---|---|
 | 0 | 2 | count | Number of boards the firmware supports |
-| 2 | variable | entries | count entries, below |
+| 2 | list | entries | count entries, below, each after its 2-byte length |
 
 | Entry offset | Size | Field | Description |
 |---|---|---|---|
@@ -870,7 +872,7 @@ Response:
 |---|---|---|---|
 | 0 | 2 | state | 0 no scan since Airfrog started, 1 scanning, 2 done, 3 failed |
 | 2 | 2 | count | Number of networks, 0 to 20. 0 unless state is 2 |
-| 4 | variable | networks | count entries, below, strongest signal first |
+| 4 | list | networks | count entries, below, each after its 2-byte length, strongest signal first |
 
 networks entries:
 
@@ -966,7 +968,7 @@ The request has no fields.
 | Offset | Size | Field | Description |
 |---|---|---|---|
 | 0 | 2 | count | Number of installed extensions |
-| 2 | variable | entries | count entries, below, in list order |
+| 2 | list | entries | count entries, below, each after its 2-byte length, in list order |
 
 | Entry offset | Size | Field | Description |
 |---|---|---|---|
@@ -1061,7 +1063,7 @@ SET_EXTENSIONS sets the list order and the Tab checkboxes.
 | Offset | Size | Field | Description |
 |---|---|---|---|
 | 0 | 2 | count | |
-| 2 | variable | entries | count entries, below, in the new order |
+| 2 | list | entries | count entries, below, each after its 2-byte length, in the new order |
 
 | Entry offset | Size | Field | Description |
 |---|---|---|---|
@@ -1599,9 +1601,18 @@ available over `http://`.
   codes. Each addition increments the revision, and this specification
   records the revision that added each item. Unmarked items are in revision 1.
 - A change that older clients can't handle is a new subprotocol.
-- A payload gains fields by appending them. An operation whose fields end in
-  bulk data (PICOBOOT's out_data and in_data, an RBCP frame, memory read data)
-  can't gain fields. A changed format for one of these is a new operation.
+- A payload gains fields by appending them.
+- Only the contents of a file or of memory, or data for the target or an
+  extension, may end a message without a length, and such a message can't gain
+  fields. This covers:
+  - OTA_WRITE and EXT_WRITE
+  - GET_EXTENSION_METADATA's response
+  - SWD_MEMORY's READ response and WRITE
+  - PICOBOOT's out_data and in_data
+  - RBCP_ORICP's frame and response data
+  - EXT_CMD and EXT_NOTIFY
+- A changed format for one of these is a new command, operation or message
+  type.
 - A client includes a newer request field only if HELLO's revision defines
   it. Airfrog closes the connection with 4000 on a request longer than its
   revision defines.

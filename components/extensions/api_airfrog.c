@@ -17,7 +17,8 @@
 #define RESPONSE_MAX (AF_HEADER_LEN + AF_EXT_METADATA_MAX)
 _Static_assert(AF_EXTENSIONS_HEAD +
                        AF_EXTENSIONS_MAX *
-                           (AF_EXTENSION_ENTRY_HEAD + AF_EXT_HEADER_MAX) <=
+                           (2u + AF_EXTENSION_ENTRY_HEAD + 2u +
+                            AF_EXT_HEADER_MAX) <=
                    AF_EXT_METADATA_MAX,
                "GET_EXTENSIONS's response is smaller than the metadata's");
 

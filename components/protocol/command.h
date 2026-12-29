@@ -256,7 +256,7 @@ typedef struct af_platform {
 #define AF_COMMAND_REPLY_MAX \
     (2u + AF_AUTHORISED_WEBSITES_MAX * (2u + AF_AUTHORISED_WEBSITE_MAX))
 _Static_assert(AF_COMMAND_REPLY_MAX >=
-                   4u + AF_SCAN_MAX * (4u + 2u + AF_SSID_MAX),
+                   4u + AF_SCAN_MAX * (2u + 4u + 2u + AF_SSID_MAX),
                "WIFI_SCAN's response fits the reply");
 _Static_assert(AF_COMMAND_REPLY_MAX >=
                    2u + AF_HOST_ALIASES_MAX * (2u + AF_HOST_ALIAS_MAX),

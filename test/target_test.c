@@ -1416,6 +1416,8 @@ static void test_boards(void) {
     size_t pos = 2;
     uint32_t ids[20] = {0};
     for (unsigned i = 0; i < 20 && pos < len; i++) {
+        size_t next = pos + 2 + af_get16(out + pos);
+        pos += 2;
         ids[i] = af_get32(out + pos);
         pos += 4;
         if (ids[i] == 1) {
@@ -1430,6 +1432,7 @@ static void test_boards(void) {
             pos += 2 + af_get16(out + pos);
             pos += 2 + af_get16(out + pos);
         }
+        CHECK(pos == next);
     }
     CHECK(pos == len && ids[0] == 1 && ids[3] == 4 && ids[4] == 0x100 &&
           ids[19] == 0x10F);

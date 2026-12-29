@@ -1206,10 +1206,11 @@ static size_t fake_target(void *ctx, uint8_t *out) {
 
 static size_t fake_boards(void *ctx, uint8_t *out) {
     (void)ctx;
-    memset(out, 0, 10);
+    memset(out, 0, 12);
     af_put16(out, 1);
-    af_put32(out + 2, 1);
-    return 10;
+    af_put16(out + 2, 8);
+    af_put32(out + 4, 1);
+    return 12;
 }
 
 static void fake_get_settings(void *ctx, af_settings_t *s) {
@@ -1524,8 +1525,8 @@ static void test_command_gets(void) {
     CHECK(ok(res) && res.len == 12 && af_get32(r) == 0x101);
 
     res = run(AF_CMD_GET_BOARDS, NULL, 0);
-    CHECK(ok(res) && res.len == 10 && af_get16(r) == 1 &&
-          af_get32(r + 2) == 1);
+    CHECK(ok(res) && res.len == 12 && af_get16(r) == 1 &&
+          af_get32(r + 4) == 1);
 
     res = run(AF_CMD_GET_SETTINGS, NULL, 0);
     CHECK(ok(res) && res.len == 20 && af_get32(r) == 0);
@@ -1655,12 +1656,14 @@ static void test_wifi_scan(void) {
     fake.scan.networks[1] = (af_network_t){-81, AF_SCAN_SECURITY_OPEN, 11, "cafe"};
     af_put16(f, 0);
     res = run(AF_CMD_WIFI_SCAN, f, 2);
-    CHECK(ok(res) && res.len == 4 + 4 + 2 + 4 + 4 + 2 + 4);
+    CHECK(ok(res) && res.len == 4 + 2 * (2 + 4 + 2 + 4));
     CHECK(af_get16(r) == AF_SCAN_STATE_DONE && af_get16(r + 2) == 2);
-    CHECK((int8_t)r[4] == -40 && r[5] == 1 && r[6] == 6 && r[7] == 0);
-    CHECK(af_get16(r + 8) == 4 && memcmp(r + 10, "home", 4) == 0);
-    CHECK((int8_t)r[14] == -81 && r[15] == 0 && r[16] == 11);
-    CHECK(af_get16(r + 18) == 4 && memcmp(r + 20, "cafe", 4) == 0);
+    CHECK(af_get16(r + 4) == 10);
+    CHECK((int8_t)r[6] == -40 && r[7] == 1 && r[8] == 6 && r[9] == 0);
+    CHECK(af_get16(r + 10) == 4 && memcmp(r + 12, "home", 4) == 0);
+    CHECK(af_get16(r + 16) == 10);
+    CHECK((int8_t)r[18] == -81 && r[19] == 0 && r[20] == 11);
+    CHECK(af_get16(r + 22) == 4 && memcmp(r + 24, "cafe", 4) == 0);
 
     // A full list of 32-byte names fits the reply.
     fake.scan.count = AF_SCAN_MAX;
@@ -1669,7 +1672,7 @@ static void test_wifi_scan(void) {
         memset(fake.scan.networks[i].ssid, 'a' + (int)i, AF_SSID_MAX);
     }
     res = run(AF_CMD_WIFI_SCAN, f, 2);
-    CHECK(ok(res) && res.len == 4 + AF_SCAN_MAX * (4 + 2 + AF_SSID_MAX));
+    CHECK(ok(res) && res.len == 4 + AF_SCAN_MAX * (2 + 4 + 2 + AF_SSID_MAX));
 
     // A reserved flag, and wrong lengths.
     af_put16(f, 2);
