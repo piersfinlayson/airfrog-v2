@@ -96,6 +96,18 @@ fi
 
 "${venv_python}" -m pip install --quiet -r "${LOCK}" >&2
 
+# install-python-env installs the newest packages ESP-IDF's version ranges
+# allow, and one can require a package that isn't in the lock.
+package_names() {
+    sed 's/[ =].*//' | LC_ALL=C sort
+}
+extra="$(LC_ALL=C comm -13 <(package_names < "${LOCK}") \
+    <("${venv_python}" -m pip freeze --all | package_names))"
+if [ -n "${extra}" ]; then
+    # Unquoted, as each line is a package.
+    "${venv_python}" -m pip uninstall --quiet --yes ${extra} >&2
+fi
+
 if ! diff -u "${LOCK}" <("${venv_python}" -m pip freeze --all | LC_ALL=C sort) >&2; then
     echo "The Python environment differs from ${LOCK}" >&2
     exit 1
