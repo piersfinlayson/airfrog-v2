@@ -321,6 +321,38 @@ bool af_version_parse(const char *s, size_t max, uint32_t version[3]) {
     return part == 2 && digits > 0;
 }
 
+void af_factory_info(const char *project, const char *version_text,
+                     const uint8_t *image_commit, uint8_t version[3],
+                     char commit[AF_COMMIT_MAX + 1]) {
+    memset(version, 0, 3);
+    commit[0] = '\0';
+    if (strncmp(project, AF_FACTORY_PROJECT, AF_IMAGE_VERSION_LEN) != 0) {
+        return;
+    }
+    uint32_t v[3];
+    if (af_version_parse(version_text, AF_IMAGE_VERSION_LEN, v)) {
+        for (int i = 0; i < 3; i++) {
+            version[i] = (uint8_t)v[i];
+        }
+    }
+    size_t n = 0;
+    while (n < AF_IMAGE_COMMIT_LEN &&
+           ((image_commit[n] >= '0' && image_commit[n] <= '9') ||
+            (image_commit[n] >= 'a' && image_commit[n] <= 'f'))) {
+        n++;
+    }
+    if (n < 4) {
+        return;
+    }
+    for (size_t i = n; i < AF_IMAGE_COMMIT_LEN; i++) {
+        if (image_commit[i] != 0) {
+            return;
+        }
+    }
+    memcpy(commit, image_commit, n);
+    commit[n] = '\0';
+}
+
 static size_t hw_info(const af_platform_t *pf, uint8_t *r) {
     af_hw_info_t info = {0};
     pf->get_hw_info(pf->ctx, &info);
@@ -350,8 +382,11 @@ static size_t fw_info(const af_platform_t *pf, uint8_t *r) {
     af_put16(r + AF_FW_INFO_BOOTLOADER_OFFSET, info.bootloader);
     memcpy(r + AF_FW_INFO_WAMR_OFFSET, info.wamr, 3);
     memcpy(r + AF_FW_INFO_SHA256_OFFSET, info.sha256, AF_SHA256_LEN);
-    return AF_FW_INFO_HEAD + put_text_max(r + AF_FW_INFO_HEAD, info.commit,
-                                          AF_COMMIT_MAX);
+    size_t n = AF_FW_INFO_HEAD +
+               put_text_max(r + AF_FW_INFO_HEAD, info.commit, AF_COMMIT_MAX);
+    memcpy(r + n, info.factory_version, 3);
+    n += 3;
+    return n + put_text_max(r + n, info.factory_commit, AF_COMMIT_MAX);
 }
 
 static size_t wifi_sta(const af_platform_t *pf, uint8_t *r) {

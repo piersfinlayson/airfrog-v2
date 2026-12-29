@@ -32,7 +32,9 @@
 # with other contents, and when a file contains a name of a model not
 # released. Airfrog firmware fails unless airfrog-site's
 # commissioning/release-keys.js has the release key and the backup key and the
-# firmware contains both and its AIRFROG_MANIFEST.
+# firmware contains both and its AIRFROG_MANIFEST. It also fails when the factory
+# app or the bootloader has changed since the model's last release in IMAGES
+# without a higher version (ci/release-check.py).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -96,6 +98,9 @@ manifest = re.search(r"AIRFROG_MANIFEST = '([^']*)'", text).group(1)
 if manifest.encode() not in image:
     sys.exit(f"{sys.argv[2]} doesn't contain the Airfrog manifest's address {manifest}")
 PY
+
+"${python}" "${SCRIPT_DIR}/release-check.py" "${model}" "${ROOT}/build/factory/${model}" \
+    "$(version='*'; at FIRMWARE_FACTORY_FILES model="${model}")"
 
 # The release files of the signed app, which release-files.py makes with
 # ESP-IDF's environment.

@@ -2,7 +2,10 @@ cmake_minimum_required(VERSION 3.22)
 
 # The factory app, Airfrog's recovery app, and the released bootloader with
 # the recovery hook.
-set(PROJECT_VER "0.2.0")
+# The factory app's version.
+set(version_file "${CMAKE_CURRENT_LIST_DIR}/version")
+file(STRINGS "${version_file}" PROJECT_VER LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${version_file}")
 set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../../components")
 # AIRFROG_SDKCONFIG_EXTRA is a list of further defaults files, for example
 # sdkconfig.qemu.
@@ -33,4 +36,9 @@ foreach(exemption
     idf_build_replace_option_from_property(COMPILE_OPTIONS "${exemption}" "")
 endforeach()
 
-project(airfrog-factory)
+# The project name the Airfrog firmware identifies the factory app by.
+set(image_header "${CMAKE_CURRENT_LIST_DIR}/../../components/protocol/airfrog_image.h")
+file(STRINGS "${image_header}" factory_project REGEX "^#define AF_FACTORY_PROJECT ")
+string(REGEX REPLACE "^.*\"(.*)\"$" "\\1" factory_project "${factory_project}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${image_header}")
+project(${factory_project})

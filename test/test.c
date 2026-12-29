@@ -1046,6 +1046,8 @@ typedef struct fake {
     // GET_WIFI_STA reports a failed join with this reason when not 0.
     uint16_t sta_reason;
     char commit[AF_COMMIT_MAX + 1];
+    uint8_t factory_version[3];
+    char factory_commit[AF_COMMIT_MAX + 1];
     // The running firmware's version and SHA-256.
     char version[AF_IMAGE_VERSION_LEN + 1];
     uint8_t sha256[32];
@@ -1096,6 +1098,8 @@ static void fake_fw_info(void *ctx, af_fw_info_t *info) {
     memcpy(info->sha256, fake.sha256, 32);
     info->bootloader = 1;
     strcpy(info->commit, fake.commit);
+    memcpy(info->factory_version, fake.factory_version, 3);
+    strcpy(info->factory_commit, fake.factory_commit);
 }
 
 static void fake_wifi_sta(void *ctx, af_wifi_sta_t *sta) {
@@ -1491,13 +1495,18 @@ static void test_command_gets(void) {
         fake.sha256[i] = (uint8_t)(0xa0 + i);
     }
     res = run(AF_CMD_GET_FW_INFO, NULL, 0);
-    CHECK(ok(res) && res.len == 46 && r[1] == 2 && af_get16(r + 4) == 1);
+    CHECK(ok(res) && res.len == 51 && r[1] == 2 && af_get16(r + 4) == 1);
     CHECK(af_get16(r + 6) == 0 && af_get32(r + 8) == 0 && af_get16(r + 44) == 0);
     CHECK(memcmp(r + 12, fake.sha256, 32) == 0);
+    CHECK(memcmp(r + 46, "\0\0\0", 3) == 0 && af_get16(r + 49) == 0);
     strcpy(fake.commit, "1a2b3c4d");
+    memcpy(fake.factory_version, "\x01\x02\x03", 3);
+    strcpy(fake.factory_commit, "5e6f7a8");
     res = run(AF_CMD_GET_FW_INFO, NULL, 0);
-    CHECK(ok(res) && res.len == 54 && af_get16(r + 44) == 8 &&
+    CHECK(ok(res) && res.len == 66 && af_get16(r + 44) == 8 &&
           memcmp(r + 46, "1a2b3c4d", 8) == 0);
+    CHECK(memcmp(r + 54, "\x01\x02\x03", 3) == 0 && af_get16(r + 57) == 7 &&
+          memcmp(r + 59, "5e6f7a8", 7) == 0);
 
     res = run(AF_CMD_GET_WIFI_STA, NULL, 0);
     CHECK(ok(res) && res.len == 42 + 2 + 4 && af_get16(r) == 2);
@@ -3517,7 +3526,45 @@ static void test_error_payloads(void) {
     CHECK(af_error_payload(e, AF_ERR_BUSY, NULL) == 4);
 }
 
+static void test_factory_info(void) {
+    char project[AF_IMAGE_VERSION_LEN] = AF_FACTORY_PROJECT;
+    char version_text[AF_IMAGE_VERSION_LEN] = "1.2.3";
+    uint8_t image_commit[AF_IMAGE_COMMIT_LEN] = "098ec77";
+    uint8_t version[3];
+    char commit[AF_COMMIT_MAX + 1];
+    af_factory_info(project, version_text, image_commit, version, commit);
+    CHECK(memcmp(version, "\x01\x02\x03", 3) == 0 && strcmp(commit, "098ec77") == 0);
+
+    // A full commit ID, which fills the field.
+    memcpy(image_commit, "0123456789abcdef0123456789abcdef01234567", AF_IMAGE_COMMIT_LEN);
+    af_factory_info(project, version_text, image_commit, version, commit);
+    CHECK(strlen(commit) == AF_IMAGE_COMMIT_LEN);
+
+    // Bytes other than a zero-padded commit, as a factory app without one has
+    // there: the version is still read.
+    const char *bad[] = {"", "abc", "098EC77", "v098ec7", "098ec77 ", "factory"};
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        memset(image_commit, 0, sizeof(image_commit));
+        memcpy(image_commit, bad[i], strlen(bad[i]));
+        af_factory_info(project, version_text, image_commit, version, commit);
+        CHECK(commit[0] == '\0' && version[0] == 1);
+    }
+    memset(image_commit, 0, sizeof(image_commit));
+    memcpy(image_commit, "098ec77", 7);
+    image_commit[AF_IMAGE_COMMIT_LEN - 1] = 'x';
+    af_factory_info(project, version_text, image_commit, version, commit);
+    CHECK(commit[0] == '\0');
+
+    // Another project's app.
+    memcpy(image_commit, "098ec77", 8);
+    image_commit[AF_IMAGE_COMMIT_LEN - 1] = 0;
+    strcpy(project, "airfrog");
+    af_factory_info(project, version_text, image_commit, version, commit);
+    CHECK(memcmp(version, "\0\0\0", 3) == 0 && commit[0] == '\0');
+}
+
 int main(void) {
+    RUN(test_factory_info);
     RUN(test_sha256_vectors);
     RUN(test_hmac_vectors);
     RUN(test_hello_without_password);

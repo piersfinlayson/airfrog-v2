@@ -4,7 +4,7 @@
 
 //! `airfrog inspect`, `program` and `reboot`.
 
-use airfrog_client::{AirfrogError, HwInfo, Interface};
+use airfrog_client::{AirfrogError, FwInfo, HwInfo, Interface};
 use sha2::{Digest, Sha256};
 
 use crate::args::ProgramArgs;
@@ -110,6 +110,28 @@ pub(crate) fn size(bytes: u32) -> String {
     }
 }
 
+/// The factory app's version with its commit, or Unknown when Airfrog can't
+/// read the factory app.
+fn factory_app(fw: &FwInfo) -> String {
+    if fw.factory_version == [0; 3] {
+        return text::inspect::UNKNOWN.to_string();
+    }
+    let version = text::inspect::version(&fw.factory_version_text());
+    if fw.factory_commit.is_empty() {
+        version
+    } else {
+        text::inspect::with_commit(&version, &fw.factory_commit)
+    }
+}
+
+/// The bootloader's version, or Unknown when Airfrog can't read it.
+fn bootloader(fw: &FwInfo) -> String {
+    match fw.bootloader {
+        0 => text::inspect::UNKNOWN.to_string(),
+        n => text::inspect::version(&n.to_string()),
+    }
+}
+
 pub(crate) async fn cmd_inspect(ctx: &mut Context<'_>) -> Result<(), Error> {
     let s = connect(ctx).await?;
     let hw = s.airfrog.hw_info().await.map_err(|e| s.fail(e))?;
@@ -123,6 +145,8 @@ pub(crate) async fn cmd_inspect(ctx: &mut Context<'_>) -> Result<(), Error> {
             text::inspect::FIRMWARE,
             text::inspect::version(&fw.version_text()),
         ),
+        (text::inspect::FACTORY, factory_app(&fw)),
+        (text::inspect::BOOTLOADER, bootloader(&fw)),
         (
             text::inspect::HOSTNAME,
             hostname.configured_hostname.clone(),

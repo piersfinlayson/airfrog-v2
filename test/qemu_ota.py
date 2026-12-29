@@ -8,9 +8,9 @@ QEMU, commissioned with the release files.
 Usage: qemu_ota.py <port> <serial-port> <airfrog.bin>
 
 port is the host port QEMU forwards to Airfrog's port 80, and serial-port the TCP
-port of QEMU's serial port. airfrog.bin is the firmware the
-update writes. The firmware is built with CONFIG_AIRFROG_OTA_CONFIRM_S set to
-CONFIRM_S.
+port of QEMU's serial port. airfrog.bin is the firmware the update writes, and
+AIRFROG_FACTORY_APP is the factory app's file. The firmware is built with
+CONFIG_AIRFROG_OTA_CONFIRM_S set to CONFIRM_S.
 """
 
 import hashlib
@@ -28,13 +28,14 @@ from qemu_ws import (AIRFROG_CMD, CLAIM, ERROR, EXT_BEGIN, EXT_CMD, EXT_FINISH, 
                      SERIAL_INTERFACE, SET_HOSTNAME, SET_PASSWORD, SET_SETTINGS, SET_WIFI_AP, SET_WIFI_STA,
                      SETTINGS_DEFAULT, SETTINGS_RECOVERY, SIGNATURE_INVALID, TAB, TARGET, TARGET_CMD, UNSIGNED,
                      Client, Target, ap_client, boards_of, button, check, error_of, ext_begin_fields,
-                     extensions_of, header_of, hello, hello_of, identified, opened, ota_begin_fields, package, text,
-                     wait_for_server)
+                     extensions_of, factory_built, header_of, hello, hello_of, identified, opened, ota_begin_fields,
+                     package, text, wait_for_server)
 import qemu_ws  # noqa: E402
 from qemu_serial import SerialClient  # noqa: E402
 
 SERIAL_PORT = int(sys.argv[2])
 APP = open(sys.argv[3], "rb").read()
+FACTORY = open(os.environ["AIRFROG_FACTORY_APP"], "rb").read()
 CONFIRM_S = 20
 MODEL_OFFSET = qemu_ws.s.IMAGE_MODEL_OFFSET
 OTA_BEGIN, OTA_WRITE, OTA_FINISH, OTA_CONFIRM = 0x0E, 0x0F, 0x10, 0x11
@@ -295,6 +296,16 @@ def ota_tests(serial):
     check(all(t == AIRFROG_CMD for t, _ in results), "the writes before the head is complete succeed")
     t, p = c.command(OTA_WRITE, struct.pack("<I", 200) + other[200:300])
     check(error_of(t, p) == IMAGE_INVALID, "another model's image in 100-byte writes fails at the third")
+    # The factory app.
+    version, commit = factory_built()
+    at = qemu_ws.s.IMAGE_COMMIT_OFFSET
+    field = FACTORY[at:at + qemu_ws.s.IMAGE_COMMIT_LEN]
+    found = FACTORY[VERSION_OFFSET:VERSION_OFFSET + VERSION_LEN].rstrip(b"\0").decode()
+    check(found == ".".join(map(str, version)), f"the factory app's image has the version in its version file, {found}")
+    check(field == commit.encode().ljust(len(field), b"\0"), f"and HEAD's commit at IMAGE_COMMIT_OFFSET, {commit}")
+    c = connect()
+    t, p = update(c, FACTORY)
+    check(error_of(t, p) == IMAGE_INVALID, "an update with the factory app is IMAGE_INVALID")
     # An image too short to contain a model number.
     c = connect()
     short = APP[:MODEL_OFFSET + 1]

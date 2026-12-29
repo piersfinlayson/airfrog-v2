@@ -10,6 +10,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "factory_app.h"
 #include "leds.h"
 #include "serial_task.h"
 #include "nvs_flash.h"
@@ -58,6 +59,7 @@ void app_main(void) {
         ESP_LOGE(TAG, "LEDs start failed (%s)", esp_err_to_name(err));
     }
     ota_start();
+    factory_app_read();
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     err = server_start(recovery_boot);

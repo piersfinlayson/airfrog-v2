@@ -43,6 +43,12 @@ PIN_NAME_LEN = 8
 SERIAL_NUMBER_LEN = 16
 # The offset of a firmware image's model number, a u16 after esp_app_desc_t.
 IMAGE_MODEL_OFFSET = 288
+# The offset of a factory app image's commit, after esp_app_desc_t.
+IMAGE_COMMIT_OFFSET = 288
+# The size of that commit, zero-padded ASCII.
+IMAGE_COMMIT_LEN = 40
+# The project name in a factory app image's app description.
+FACTORY_PROJECT = 'airfrog-factory'
 SSID_MAX = 32
 WIFI_PASSWORD_MIN = 8
 WIFI_PASSWORD_MAX = 63

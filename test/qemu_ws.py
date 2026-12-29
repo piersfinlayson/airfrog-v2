@@ -41,6 +41,7 @@ import random
 import re
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -341,6 +342,26 @@ class Client:
 
 def error_of(t, p):
     return struct.unpack("<H", p[:2])[0] if t == ERROR else None
+
+
+def factory_of(p):
+    """GET_FW_INFO's factory_version and factory_commit, or None when the
+    response doesn't end with them."""
+    n, = struct.unpack_from("<H", p, s.FW_INFO_HEAD)
+    at = s.FW_INFO_HEAD + 2 + n
+    if len(p) < at + 5 or len(p) != at + 5 + struct.unpack_from("<H", p, at + 3)[0]:
+        return None
+    return tuple(p[at:at + 3]), p[at + 5:].decode()
+
+
+def factory_built():
+    """The factory app's version, from apps/factory/version, and HEAD's
+    abbreviated commit, which the build writes into it."""
+    with open(os.path.join(V2, "apps", "factory", "version")) as f:
+        version = tuple(int(n) for n in f.read().strip().split("."))
+    commit = subprocess.run(["git", "-C", V2, "rev-parse", "--short", "HEAD"], capture_output=True,
+                            text=True, check=True).stdout.strip()
+    return version, commit
 
 
 def text(b):
@@ -2599,8 +2620,9 @@ def main():
           f"GET_HW_INFO model {model} on chip {chip}")
     t, p = c.command(GET_FW_INFO)
     commit_len, = struct.unpack("<H", p[44:46])
-    check(t == AIRFROG_CMD and len(p) == 46 + commit_len and p[:3] == bytes([0, 2, 0]) and p[4] >= 1
-          and tuple(p[8:11]) == WAMR, f"GET_FW_INFO, WAMR {WAMR}, commit '{p[46:].decode()}'")
+    check(t == AIRFROG_CMD and p[:3] == bytes([0, 2, 0]) and p[4] >= 1 and tuple(p[8:11]) == WAMR,
+          f"GET_FW_INFO, WAMR {WAMR}, commit '{p[46:46 + commit_len].decode()}'")
+    check(factory_of(p) == factory_built(), f"GET_FW_INFO's factory app version and commit {factory_of(p)}")
     app_sha256 = hashlib.sha256(open(os.environ["AIRFROG_APP"], "rb").read()).digest()
     check(p[12:44] == app_sha256, "GET_FW_INFO's sha256 is the running app's")
     t, p = c.command(GET_WIFI_STA)

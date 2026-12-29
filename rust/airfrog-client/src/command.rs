@@ -54,12 +54,22 @@ pub struct FwInfo {
     pub sha256: [u8; 32],
     /// The abbreviated git commit, empty if none.
     pub commit: String,
+    /// The factory app's major, minor, patch.  0.0.0 if it can't be read.
+    pub factory_version: [u8; 3],
+    /// The factory app's abbreviated git commit, empty if none.
+    pub factory_commit: String,
 }
 
 impl FwInfo {
     /// The version as MAJOR.MINOR.PATCH.
     pub fn version_text(&self) -> String {
         let [a, b, c] = self.version;
+        format!("{a}.{b}.{c}")
+    }
+
+    /// The factory app's version as MAJOR.MINOR.PATCH.
+    pub fn factory_version_text(&self) -> String {
+        let [a, b, c] = self.factory_version;
         format!("{a}.{b}.{c}")
     }
 
@@ -507,12 +517,16 @@ impl Airfrog {
         let mut f = Fields::at(&r, FW_INFO_SHA256_OFFSET);
         let sha256 = f.take(32)?.try_into().unwrap();
         let mut f = Fields::at(&r, FW_INFO_HEAD);
+        let commit = f.text()?;
+        let factory_version = f.take(3)?.try_into().unwrap();
         Ok(FwInfo {
             version,
             bootloader,
             wamr,
             sha256,
-            commit: f.text()?,
+            commit,
+            factory_version,
+            factory_commit: f.text()?,
         })
     }
 

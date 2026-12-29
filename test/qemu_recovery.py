@@ -22,6 +22,7 @@ Usage: qemu_recovery.py <port> <serial-port> <case>
             restarts
   damaged   as pattern with the factory app damaged: the bootloader boots the
             slot otadata selects
+  erased    the factory partition erased
 """
 
 import os
@@ -31,7 +32,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from qemu_ws import (GET_EXTENSIONS, Client, check, extensions_of,  # noqa: E402
-                     ext_install, module_image, opened, wait_for_server)
+                     ext_install, factory_built, factory_of, module_image, opened, wait_for_server)
 import qemu_ws  # noqa: E402
 from qemu_serial import SerialClient  # noqa: E402
 
@@ -45,6 +46,14 @@ FACTORY = "Loaded app from partition at offset 0x10000"
 def bootloader_version(serial):
     t, p = serial.command(s.CMD_GET_FW_INFO)
     return struct.unpack("<H", p[4:6])[0] if t == qemu_ws.AIRFROG_CMD else None
+
+
+def factory_info(serial):
+    t, p = serial.command(s.CMD_GET_FW_INFO)
+    return factory_of(p) if t == qemu_ws.AIRFROG_CMD else None
+
+
+NO_FACTORY = ((0, 0, 0), "")
 
 
 def started(serial, slot):
@@ -70,6 +79,7 @@ if CASE == "v1":
 elif CASE == "v2":
     started(serial, SLOT_0)
     check(bootloader_version(serial) == 2, "GET_FW_INFO's bootloader version is 2")
+    check(factory_info(serial) == factory_built(), "GET_FW_INFO's factory app version and commit")
     check(not serial.seen("Recovery boot"), "a normal boot isn't a recovery boot")
     check(wait_for_server(), "the HTTP server answers")
     c = opened(Client())
@@ -110,6 +120,10 @@ elif CASE == "pattern":
 elif CASE == "damaged":
     started(serial, SLOT_0)
     check(not serial.seen(FACTORY), "the bootloader doesn't load the damaged factory app")
+    check(factory_info(serial) == NO_FACTORY, "GET_FW_INFO's factory app is 0.0.0 without a commit when damaged")
+elif CASE == "erased":
+    started(serial, SLOT_0)
+    check(factory_info(serial) == NO_FACTORY, "GET_FW_INFO's factory app is 0.0.0 without a commit when erased")
 else:
     sys.exit(f"Unknown case {CASE}")
 

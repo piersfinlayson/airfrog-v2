@@ -52,6 +52,8 @@ async fn inspect_displays_the_hardware_and_firmware() {
                 text::inspect::FIRMWARE,
                 text::inspect::version("0.3.0").as_str()
             ),
+            (text::inspect::FACTORY, "v0.2.0 (5e6f7a8b)"),
+            (text::inspect::BOOTLOADER, "v2"),
             (text::inspect::HOSTNAME, "airfrog"),
             (text::inspect::SERIAL_NUMBER, d.serial.as_str()),
             (
@@ -673,6 +675,37 @@ async fn hostname_update_to_a_name_in_use_requires_force() {
         r.lines.join("\n"),
         text::hostname::changed_in_use("bench", "192.168.0.145")
     );
+}
+
+/// The values of `inspect`'s factory app and bootloader rows.
+async fn factory_and_bootloader(device: Device) -> [String; 2] {
+    let r = run("inspect", with_device(device)).await;
+    r.ok();
+    [text::inspect::FACTORY, text::inspect::BOOTLOADER].map(|label| {
+        let row = r
+            .lines
+            .iter()
+            .find_map(|l| l.trim_start().strip_prefix(label)?.strip_prefix(':'));
+        row.unwrap().trim().to_string()
+    })
+}
+
+#[tokio::test]
+async fn inspect_displays_unknown_for_a_factory_app_it_cant_read() {
+    let device = Device {
+        factory_version: [0; 3],
+        factory_commit: String::new(),
+        bootloader: 0,
+        ..Device::default()
+    };
+    let unknown = text::inspect::UNKNOWN;
+    assert_eq!(factory_and_bootloader(device).await, [unknown, unknown]);
+
+    let device = Device {
+        factory_commit: String::new(),
+        ..Device::default()
+    };
+    assert_eq!(factory_and_bootloader(device).await, ["v0.2.0", "v2"]);
 }
 
 #[tokio::test]

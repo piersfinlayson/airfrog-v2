@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 #
-# Tests apps/airfrog/main/commit.cmake in a temporary git repository.
+# Tests components/commit/commit.cmake in a temporary git repository.
 #
 # Usage: test/commit_test.sh
 set -euo pipefail
 # Variables git exports to a hook would point git at another repository.
 unset $(git rev-parse --local-env-vars)
 
-SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/apps/airfrog/main/commit.cmake"
+SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/components/commit/commit.cmake"
 TMP="$(mktemp -d)"
 trap 'rm -rf "${TMP}"' EXIT
 REPO="${TMP}/repo"

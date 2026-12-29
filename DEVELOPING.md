@@ -223,7 +223,9 @@ This builds the factory app and the Airfrog firmware for every model into
 `build/<app>/<model>/`, where `<model>` is the model's key, for example `build/airfrog/mini/`. `ci/build.sh mini` builds
 one model. Each is built on its chip's ESP-IDF target. The
 factory app's project builds the released bootloader, version 2, with the
-recovery hook.
+recovery hook. The factory app's version is in `apps/factory/version`, and the
+bootloader's is `CONFIG_BOOTLOADER_PROJECT_VER` in
+`apps/factory/sdkconfig.defaults`.
 Each build reads its model from airfrog-site's `schema.toml`, beside this
 repository or at `SITE` (`components/pins/model.cmake`). Each model's GPIOs
 are in `components/pins/pins.h`. Its settings, for example Pro's PSRAM, are in
@@ -362,6 +364,8 @@ file. It fails when:
 
 - `release-keys.js` doesn't have the release key and the backup key
 - the firmware doesn't contain both keys and its Airfrog manifest's address
+- the factory app's or the bootloader's sources have changed since the model's
+  last release without a higher version (`ci/release-check.py`)
 - the release would change a published file
 
 `ci/release-app.sh SITE IMAGES MODEL APP` publishes an Airfrog firmware

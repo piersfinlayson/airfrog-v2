@@ -139,6 +139,7 @@ for model in "${models[@]}"; do
     export AIRFROG_APP="${build}/release/airfrog-${model}.bin"
     AIRFROG_MODEL="$(python "${schema[@]}" model "${model}" value)"
     export AIRFROG_MODEL
+    export AIRFROG_FACTORY_APP="${OUT}/${model}-factory/airfrog-factory.bin"
     rm -rf "${build}/release"
     python "${SCRIPT_DIR}/release-files.py" ${test_args[@]+--test} "${model}" "${build}" "${OUT}/${model}-factory" \
         "${build}/release"
@@ -237,7 +238,7 @@ for i in range(2, len(sys.argv), 2):
     stop_qemu
 
     app="${build}/release/airfrog-${model}.bin"
-    for recovery_case in v2 button v1 fallback selected idle pattern damaged; do
+    for recovery_case in v2 button v1 fallback selected idle pattern damaged erased; do
         reboot=()
         case "${recovery_case}" in
             v2) flash ;;
@@ -257,6 +258,11 @@ for i in range(2, len(sys.argv), 2):
                 flash
                 write_flash 0x0 "${OUT}/${model}-factory-pattern/bootloader/bootloader.bin" \
                     0x10000 -
+                ;;
+            erased)
+                flash
+                python -c "import sys; open(sys.argv[1], 'wb').write(b'\xff' * 0x40000)" "${build}/erased.bin"
+                write_flash 0x10000 "${build}/erased.bin"
                 ;;
         esac
         # QEMU starts the firmware once test/qemu_recovery.py connects to its

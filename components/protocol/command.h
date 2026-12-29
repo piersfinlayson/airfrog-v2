@@ -50,6 +50,9 @@ typedef struct af_fw_info {
     uint8_t wamr[3];
     // Empty when the build doesn't have one.
     char commit[AF_COMMIT_MAX + 1];
+    // The factory app's, from af_factory_info().
+    uint8_t factory_version[3];
+    char factory_commit[AF_COMMIT_MAX + 1];
     // esp_app_desc_t's version.
     char version_text[AF_IMAGE_VERSION_LEN + 1];
     // The running image's SHA-256, of the bytes OTA_BEGIN's sha256 covers.
@@ -267,6 +270,11 @@ _Static_assert(AF_MAX_REQUEST >= AF_HEADER_LEN + AF_AIRFROG_CMD_HEAD +
 _Static_assert(AF_COMMAND_REPLY_MAX >=
                    AF_RGB_HEAD + 2u + 2u * AF_RGB_MAX * AF_RGB_COLOUR_LEN,
                "GET_RGB's response fits the reply");
+_Static_assert(AF_COMMAND_REPLY_MAX >=
+                   AF_FW_INFO_HEAD + 3u + 2u * (2u + AF_COMMIT_MAX),
+               "GET_FW_INFO's response fits the reply");
+_Static_assert(AF_IMAGE_COMMIT_LEN <= AF_COMMIT_MAX,
+               "a factory app's commit fits factory_commit");
 
 // Whether s is a hostname: 1 to 32 ASCII letters, digits and hyphens, not
 // starting or ending with a hyphen.
@@ -310,6 +318,15 @@ bool af_interface_ap(af_interface_t interface);
 // Reads a MAJOR.MINOR.PATCH version from s, at most max bytes or up to a
 // zero byte. Returns false for anything else.
 bool af_version_parse(const char *s, size_t max, uint32_t version[3]);
+
+// Reads the version and commit of a factory app from its image's
+// esp_app_desc_t project_name and version, AF_IMAGE_VERSION_LEN bytes each, and
+// the AF_IMAGE_COMMIT_LEN bytes at AF_IMAGE_COMMIT_OFFSET. The version is 0.0.0
+// and commit "" when the project isn't AF_FACTORY_PROJECT. commit is also ""
+// when those bytes aren't at least 4 lowercase hex digits followed by zeros.
+void af_factory_info(const char *project, const char *version_text,
+                     const uint8_t *image_commit, uint8_t version[3],
+                     char commit[AF_COMMIT_MAX + 1]);
 
 // Runs the AIRFROG_CMD in req[0..len), len at least 2, from caller. Writes
 // the response to reply, which holds AF_COMMAND_REPLY_MAX bytes, or to

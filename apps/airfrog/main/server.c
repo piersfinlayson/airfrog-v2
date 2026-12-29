@@ -33,6 +33,7 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "ext_command.h"
+#include "factory_app.h"
 #include "leds.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -485,6 +486,7 @@ static void get_fw_info(void *ctx, af_fw_info_t *info) {
     }
     ext_rt_wamr(info->wamr);
     strlcpy(info->commit, AIRFROG_COMMIT, sizeof(info->commit));
+    factory_app_info(info->factory_version, info->factory_commit);
     strlcpy(info->version_text, esp_app_get_description()->version,
             sizeof(info->version_text));
     ota_running_sha256(info->sha256);

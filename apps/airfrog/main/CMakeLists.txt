@@ -1,4 +1,4 @@
-set(srcs main.c button.c leds.c serial_task.c ota.c server.c settings.c target_task.c model.c)
+set(srcs main.c button.c factory_app.c leds.c serial_task.c ota.c server.c settings.c target_task.c model.c)
 set(includes .)
 if(CONFIG_AIRFROG_QEMU_ETHERNET)
     list(APPEND srcs qemu_eth.c)
@@ -107,14 +107,9 @@ idf_component_register(
     EMBED_FILES "${page}" vendor/setup.js
 )
 
-# GET_FW_INFO's commit, read at every build into airfrog_commit.h.
-set(commit_header "${CMAKE_CURRENT_BINARY_DIR}/airfrog_commit.h")
-add_custom_target(airfrog_commit
-    COMMAND "${CMAKE_COMMAND}" "-DDIR=${CMAKE_CURRENT_LIST_DIR}" "-DOUT=${commit_header}"
-        -P "${CMAKE_CURRENT_LIST_DIR}/commit.cmake"
-    BYPRODUCTS "${commit_header}"
-    VERBATIM)
-add_dependencies(${COMPONENT_LIB} airfrog_commit)
+# GET_FW_INFO's commit.
+include("${CMAKE_CURRENT_LIST_DIR}/../../../components/commit/header.cmake")
+af_commit_header(${COMPONENT_LIB})
 
 # The sites that may frame the home page: schema.cmake's, and 127.0.0.1 on any
 # port for trying airfrog.org/web from a copy on the same computer.

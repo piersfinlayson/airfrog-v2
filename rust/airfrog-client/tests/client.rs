@@ -917,11 +917,13 @@ async fn an_extension_whose_signature_doesnt_match_isnt_installed() {
 }
 
 #[tokio::test]
-async fn fw_info_reads_the_running_images_sha256_and_commit() {
+async fn fw_info_reads_the_firmware_and_the_factory_app() {
     let f = fake(Config {
         device: Device {
             sha256: [7; 32],
             commit: "abcdef12".to_string(),
+            factory_version: [1, 2, 3],
+            factory_commit: "34567890".to_string(),
             ..Device::default()
         },
         ..Config::default()
@@ -931,6 +933,8 @@ async fn fw_info_reads_the_running_images_sha256_and_commit() {
     assert_eq!(fw.version_text(), "0.3.0");
     assert_eq!(fw.sha256, [7; 32]);
     assert_eq!(fw.commit, "abcdef12");
+    assert_eq!(fw.factory_version_text(), "1.2.3");
+    assert_eq!(fw.factory_commit, "34567890");
 }
 
 #[tokio::test]

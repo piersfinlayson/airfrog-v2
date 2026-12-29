@@ -7,6 +7,12 @@
 
 /// The offset of a firmware image's model number, a u16 after esp_app_desc_t.
 pub const IMAGE_MODEL_OFFSET: usize = 288;
+/// The offset of a factory app image's commit, after esp_app_desc_t.
+pub const IMAGE_COMMIT_OFFSET: usize = 288;
+/// The size of that commit, zero-padded ASCII.
+pub const IMAGE_COMMIT_LEN: usize = 40;
+/// The project name in a factory app image's app description.
+pub const FACTORY_PROJECT: &str = "airfrog-factory";
 /// The start of the signature block after a signed file's image.
 pub const SIGNATURE_MAGIC: &str = "AFSG";
 /// A download that receives nothing for this long fails.
@@ -262,6 +268,8 @@ pub mod text {
             format!("Airfrog {model}")
         }
         pub const FIRMWARE: &str = "Firmware";
+        pub const FACTORY: &str = "Factory app";
+        pub const BOOTLOADER: &str = "Bootloader";
         pub const HOSTNAME: &str = "Hostname";
         /// During a clash only.
         pub const HOSTNAME_IN_USE: &str = "Hostname in use";
@@ -280,6 +288,10 @@ pub mod text {
         pub fn version(version: &str) -> String {
             format!("v{version}")
         }
+        pub fn with_commit(version: &str, commit: &str) -> String {
+            format!("{version} ({commit})")
+        }
+        pub const UNKNOWN: &str = "Unknown";
         pub fn mb(size: u32) -> String {
             format!("{size}MB")
         }
