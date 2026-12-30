@@ -6,6 +6,7 @@
   "author": "Your Name",
   "contact": "you@example.com",
   "source": "https://example.com/{{name}}",
+  "homepage": "https://example.com/{{name}}/",
   "license": "MIT",
   "firmware": [],
   "build_output": "{{build_output}}"

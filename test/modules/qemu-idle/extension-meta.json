@@ -6,6 +6,7 @@
   "author": "Piers Finlayson",
   "contact": "https://github.com/piersfinlayson",
   "source": "https://github.com/piersfinlayson/airfrog-v2",
+  "homepage": "https://github.com/piersfinlayson/airfrog-v2",
   "license": "MIT",
   "firmware": [],
   "build_output": "qemu-idle.wasm"

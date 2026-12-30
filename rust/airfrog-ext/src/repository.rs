@@ -222,7 +222,7 @@ impl Repository {
                     let path = self.dir.join(&dir).join(file);
                     fs::read(&path).map_err(|e| format!("Can't read {}: {e}.", path.display()))
                 };
-                let metadata = Metadata::parse(read(meta::FILE)?)?;
+                let metadata = Metadata::parse_published(read(meta::FILE)?)?;
                 let images = crate::compile(&metadata, &read(WASM)?, wamrc)
                     .map_err(|e| format!("{name} {semver}: {e}"))?;
                 let mut entries = Vec::new();

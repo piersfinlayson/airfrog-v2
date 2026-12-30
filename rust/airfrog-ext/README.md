@@ -84,6 +84,8 @@ A WASM module fails when it:
 - has active data outside its memory
 - uses more than 64 KB of RAM
 
+`homepage` is required and must be an `https://` address.
+
 `ui` must be an `https://` address, or an `http://127.0.0.1` or
 `http://localhost` address at any port.
 

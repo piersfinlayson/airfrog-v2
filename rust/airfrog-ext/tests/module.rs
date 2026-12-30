@@ -658,6 +658,7 @@ fn metadata() -> Value {
         "author": "Ada Lovelace",
         "contact": "https://github.com/ada",
         "source": "https://github.com/ada/hello",
+        "homepage": "https://ada.github.io/hello/about/",
         "license": "MIT",
         "firmware": [],
         "build_output": "build/hello.wasm",
@@ -1052,6 +1053,50 @@ fn publish_compiles_stored_modules_for_this_wamr_version() {
     assert_eq!(
         list["extensions"]["ui-only"]["versions"][0]["images"],
         ui_only_images
+    );
+}
+
+/// A version published without `homepage` is still compiled.
+#[test]
+fn publish_compiles_a_stored_module_without_a_homepage() {
+    let repo_dir = repository();
+    let root = repo_dir.path();
+    let tools = TempDir::new().unwrap();
+    let wamrc = wamrc(tools.path());
+    let url = Url::parse(BASE).unwrap();
+    let mut repository = Repository::open(root).unwrap();
+    let hello = Metadata::parse(text(&metadata())).unwrap();
+    repository
+        .publish(&hello, Some(&Wasm::good().bytes()), &url, &wamrc)
+        .unwrap();
+    repository.save().unwrap();
+
+    // As if hello 1.0.0 had been published without `homepage`, by an
+    // airfrog-ext with another WAMR version.
+    let mut old = metadata();
+    old.as_object_mut().unwrap().remove("homepage");
+    fs::write(root.join("hello/1.0.0/extension-meta.json"), text(&old)).unwrap();
+    let mut list: Value = serde_json::from_slice(&fs::read(root.join(LIST)).unwrap()).unwrap();
+    let version = &mut list["extensions"]["hello"]["versions"][0];
+    version["metadata"] = old;
+    version["images"] = json!([]);
+    fs::write(root.join(LIST), serde_json::to_vec(&list).unwrap()).unwrap();
+
+    let mut repository = Repository::open(root).unwrap();
+    let mut other = metadata();
+    other.as_object_mut().unwrap().remove("build_output");
+    other["name"] = json!("other");
+    let other = Metadata::parse(text(&other)).unwrap();
+    repository.publish(&other, None, &url, &wamrc).unwrap();
+    repository.save().unwrap();
+
+    let list: Value = serde_json::from_slice(&fs::read(root.join(LIST)).unwrap()).unwrap();
+    assert_eq!(
+        list["extensions"]["hello"]["versions"][0]["images"]
+            .as_array()
+            .unwrap()
+            .len(),
+        MODELS.len()
     );
 }
 

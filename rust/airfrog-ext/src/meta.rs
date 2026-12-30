@@ -31,6 +31,8 @@ struct Fields {
     author: String,
     contact: String,
     source: String,
+    #[serde(default, deserialize_with = "text")]
+    homepage: Option<String>,
     license: String,
     firmware: Vec<String>,
     #[serde(default, deserialize_with = "text")]
@@ -61,6 +63,16 @@ pub struct Metadata {
 impl Metadata {
     /// The extension metadata in `bytes`, or why it isn't valid.
     pub fn parse(bytes: Vec<u8>) -> Result<Self, String> {
+        Self::checked(bytes, true)
+    }
+
+    /// [`Metadata::parse`] for a published version, whose `homepage` is
+    /// optional.
+    pub fn parse_published(bytes: Vec<u8>) -> Result<Self, String> {
+        Self::checked(bytes, false)
+    }
+
+    fn checked(bytes: Vec<u8>, require_homepage: bool) -> Result<Self, String> {
         if bytes.len() > EXT_METADATA_MAX {
             return Err(too_long(bytes.len() as u64));
         }
@@ -87,6 +99,16 @@ impl Metadata {
             ));
         }
         https("source", &fields.source)?;
+        match &fields.homepage {
+            Some(homepage) => {
+                https("homepage", homepage)?;
+            }
+            None if require_homepage => {
+                let error = <serde_json::Error as serde::de::Error>::missing_field("homepage");
+                return Err(format!("{FILE} isn't valid: {error}."));
+            }
+            None => {}
+        }
         check_contact(&fields.contact)?;
         for (index, firmware) in fields.firmware.iter().enumerate() {
             if !firmware_names().any(|name| name == firmware) {

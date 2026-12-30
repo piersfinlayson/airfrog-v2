@@ -34,6 +34,7 @@ fn metadata() -> Value {
         "author": "Ada Lovelace",
         "contact": "https://github.com/ada",
         "source": "https://github.com/ada/hello",
+        "homepage": "https://ada.github.io/hello/about/",
         "license": "MIT",
         "firmware": [],
         "ui": "https://ada.github.io/hello/"
@@ -106,7 +107,7 @@ fn an_image_without_a_module_is_the_header_then_the_metadata() {
 
 #[test]
 fn the_metadata_in_an_image_is_the_file_unchanged() {
-    let bytes = b"{\"name\":\"a\",  \"display_name\":\"A\",\"version\":\"0.1.0\",\"description\":\"d\",\"author\":\"x\",\"contact\":\"x@example.com\",\"source\":\"https://example.com/a\",\"license\":\"MIT\",\"firmware\":[\"ONE_ROM\"],\"ui\":\"https://example.com/a/\"}\n".to_vec();
+    let bytes = b"{\"name\":\"a\",  \"display_name\":\"A\",\"version\":\"0.1.0\",\"description\":\"d\",\"author\":\"x\",\"contact\":\"x@example.com\",\"source\":\"https://example.com/a\",\"homepage\":\"https://example.com/a/about/\",\"license\":\"MIT\",\"firmware\":[\"ONE_ROM\"],\"ui\":\"https://example.com/a/\"}\n".to_vec();
     let metadata = Metadata::parse(bytes.clone()).unwrap();
     let image = Image::without_module(&metadata);
     assert!(image.bytes.ends_with(&bytes));
@@ -154,6 +155,9 @@ fn invalid_metadata_is_refused() {
         with(&good, "author", json!("")),
         with(&good, "license", json!("")),
         with(&good, "source", json!("github.com/ada/hello")),
+        with(&good, "homepage", json!("ada.github.io/hello/")),
+        with(&good, "homepage", json!("http://ada.github.io/hello/")),
+        with(&good, "homepage", json!("http://localhost:8000/hello/")),
         with(&good, "contact", json!("ada")),
         with(&good, "contact", json!("ada@localhost")),
         with(&good, "contact", json!("ada @example.com")),
@@ -185,6 +189,7 @@ fn invalid_metadata_is_refused() {
         "author",
         "contact",
         "source",
+        "homepage",
         "license",
         "firmware",
     ] {
@@ -214,6 +219,14 @@ fn a_metadata_failure_states_the_field() {
         (
             with(&good, "source", json!("github.com/ada/hello")),
             "The source field in extension-meta.json must be an https:// address.",
+        ),
+        (
+            with(&good, "homepage", json!("github.com/ada/hello")),
+            "The homepage field in extension-meta.json must be an https:// address.",
+        ),
+        (
+            with(&good, "homepage", Value::Null),
+            "extension-meta.json isn't valid: missing field `homepage`.",
         ),
         (
             with(&good, "ui", json!("http://example.org")),
@@ -259,6 +272,14 @@ fn a_list_that_isnt_valid_isnt_opened() {
         error.starts_with("Invalid extensions manifest (") && error.ends_with(")."),
         "{error}"
     );
+}
+
+#[test]
+fn published_metadata_is_accepted_without_a_homepage() {
+    let good = metadata();
+    Metadata::parse_published(text(&with(&good, "homepage", Value::Null))).unwrap();
+    let bad = with(&good, "homepage", json!("http://example.com/"));
+    assert!(Metadata::parse_published(text(&bad)).is_err());
 }
 
 /// `build_output` and `ui` are absent or text. Null fails.
