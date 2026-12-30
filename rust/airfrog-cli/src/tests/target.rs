@@ -5,14 +5,22 @@
 //! `target`, `target-settings` and `target-board`.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use airfrog_fake::awp::{Operation, Service};
-use airfrog_fake::{Config, Device, Target};
+use airfrog_client::{Airfrog, AirfrogError};
+use airfrog_fake::awp::{ErrorCode, MessageType, Operation, Service};
+use airfrog_fake::{Config, Device, Fake, Fault, Record, SerialDevice, Target};
 use clap::Parser;
 
-use super::{config, flag, only_verbose, run};
+use super::{
+    TestConsole, built_for, config, flag, no_manifests, only_verbose, run, run_on, serial_airfrog,
+};
+use crate::Context;
+use crate::args::TargetProgramArgs;
 use crate::schema::text;
-use crate::target::{parse_uf2, sector_runs};
+use crate::select::Session;
+use crate::target::{parse_uf2, program_claimed, sector_runs};
 
 /// A target with RESET's operations `reset` only.
 fn with_reset(ops: &[Operation]) -> Config {
@@ -508,6 +516,40 @@ async fn program_fails_without_a_picoboot_service() {
     )
     .await;
     assert_eq!(r.failure(), text::target::NOT_PROGRAMMABLE);
+    assert!(r.record.received.is_empty(), "{:?}", r.record.kinds());
+}
+
+/// Over serial a CLAIM fails, so NOT_PROGRAMMABLE also shows that none was
+/// tried.
+#[tokio::test]
+async fn program_over_serial_fails_without_a_picoboot_service() {
+    let mut device = SerialDevice::new(Device::default());
+    device.target = Target::nothing();
+    let s = Session {
+        host: "port".to_string(),
+        airfrog: serial_airfrog(device).await,
+    };
+    let args = TargetProgramArgs {
+        firmware: "blink.uf2".into(),
+        verify: false,
+        no_reboot: false,
+        bootloader: false,
+    };
+    let uf2 = parse_uf2(&uf2(&[(0x1000_0000, &[7; 256])], 0), None).unwrap();
+    let mut console = TestConsole::default();
+    let mut ctx = Context {
+        cli: "airfrog",
+        airfrog: None,
+        airfrog_password: None,
+        serial_adapter: None,
+        verbose: false,
+        console: &mut console,
+        manifests: no_manifests(),
+    };
+    let e = program_claimed(&mut ctx, &s, &args, &uf2)
+        .await
+        .unwrap_err();
+    assert_eq!(e.to_string(), text::target::NOT_PROGRAMMABLE);
 }
 
 #[tokio::test]
@@ -724,4 +766,163 @@ async fn settings_update_turns_recovery_on_only_over_serial_first_setup_or_the_b
         r.ok();
         assert_ne!(r.record.device.settings_flags & SettingsFlag::RECOVERY.0, 0);
     }
+}
+
+/// Claims the target every 2 ms, from when the command's connection holds it
+/// until this one does.  Returns the number of its CLAIMs that failed with
+/// BUSY.
+fn claim_as_soon_as_possible(fake: &Fake) -> usize {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while fake.claim_holder() != Some(0) {
+        assert!(Instant::now() < deadline, "the command never claimed");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let airfrog = Airfrog::connect(fake.host(), None).await.unwrap();
+        let mut busy = 0;
+        loop {
+            match airfrog.claim(Duration::from_secs(5)).await {
+                Ok(()) => break,
+                Err(AirfrogError::Busy(_)) => busy += 1,
+                Err(e) => panic!("claim failed: {e}"),
+            }
+            assert!(Instant::now() < deadline, "the claim was never released");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        airfrog.release();
+        busy
+    })
+}
+
+/// The target takes longer to come back than a claim lasts.
+#[tokio::test]
+async fn program_holds_the_claim_until_it_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("blink.uf2");
+    std::fs::write(&path, uf2(&[(0x1000_0000, &[7; 256])], 0)).unwrap();
+    let manifests = no_manifests();
+    let mut cfg = Config {
+        target: Target::one_rom_running(),
+        connections: 2,
+        claim_lasts: Duration::from_secs(3),
+        boot_delay: Duration::from_secs(4),
+        ..config()
+    };
+    built_for(&mut cfg, &manifests);
+    let fake = Arc::new(Fake::start(cfg));
+    let other = fake.clone();
+    let other = std::thread::spawn(move || claim_as_soon_as_possible(&other));
+
+    let line = format!("target program --firmware {} --verify", path.display());
+    let result = run_on(&fake, &line, &mut TestConsole::default(), manifests).await;
+    result.unwrap();
+
+    let busy = other.join().unwrap();
+    assert!(busy > 100, "BUSY {busy} times");
+    let record = Arc::into_inner(fake).unwrap().finish();
+    // The command once, then the other client once.
+    assert_eq!(record.claims, [0, 1]);
+    assert_eq!(record.flash(0x1000_0000, 256), [7; 256]);
+}
+
+#[tokio::test]
+async fn program_fails_at_once_when_the_target_is_in_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("blink.uf2");
+    std::fs::write(&path, uf2(&[(0x1000_0000, &[7; 256])], 0)).unwrap();
+    let cfg = Config {
+        target: Target::one_rom_running(),
+        busy_claims: 1,
+        ..config()
+    };
+    let r = run(
+        &format!("target program --firmware {}", path.display()),
+        cfg,
+    )
+    .await;
+    let busy = AirfrogError::Busy(String::new()).to_string();
+    assert!(r.failure().ends_with(&busy), "{}", r.failure());
+    assert!(r.lines.is_empty(), "{:?}", r.lines);
+    assert_eq!(r.record.kinds(), [MessageType::CLAIM.0]);
+}
+
+/// The claim was released by a RELEASE, the last request, rather than by the
+/// connection closing.
+fn assert_released(record: &Record) {
+    let kinds = record.kinds();
+    assert_eq!(kinds.last(), Some(&MessageType::RELEASE.0), "{kinds:?}");
+    let releases = kinds.iter().filter(|&&k| k == MessageType::RELEASE.0);
+    assert_eq!(releases.count(), 1, "{kinds:?}");
+}
+
+#[tokio::test]
+async fn program_releases_the_claim_after_success_and_each_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("blink.uf2");
+    std::fs::write(&path, uf2(&[(0x1000_0000, &[7; 256])], 0)).unwrap();
+    let line = format!("target program --firmware {} --verify", path.display());
+    let running = || Config {
+        target: Target::one_rom_running(),
+        ..config()
+    };
+
+    let r = run(&line, running()).await;
+    r.ok();
+    assert_released(&r.record);
+
+    // Each of the PICOBOOT commands a successful run sends fails in turn.
+    let commands: Vec<u8> = r
+        .record
+        .received
+        .iter()
+        .filter_map(|x| x.picoboot.map(|p| p.0))
+        .collect();
+    let mut failed = BTreeSet::new();
+    for (index, id) in commands.iter().enumerate() {
+        if !failed.insert(*id) {
+            continue;
+        }
+        let cfg = Config {
+            faults: vec![(index, Fault::Error(ErrorCode::TRANSFER_FAILED.0))],
+            ..running()
+        };
+        let r = super::run(&line, cfg).await;
+        assert!(r.result.is_err(), "command {id:#04x}'s failure was ignored");
+        assert_released(&r.record);
+    }
+    // FLASH_ERASE, WRITE, READ and REBOOT2.
+    assert!(
+        [0x03, 0x05, 0x84, 0x0A]
+            .iter()
+            .all(|id| failed.contains(id)),
+        "{failed:02x?}"
+    );
+
+    // Getting into the bootloader fails.
+    let mut target = Target::one_rom_running();
+    target.services.retain(|s| s.0 != Service::RESET.0);
+    let cfg = Config {
+        target,
+        faults: vec![(0, Fault::Error(ErrorCode::TRANSFER_FAILED.0))],
+        ..config()
+    };
+    let r = super::run(&line, cfg).await;
+    assert!(r.result.is_err());
+    assert_released(&r.record);
+
+    // A UF2 file for another chip.
+    std::fs::write(
+        &path,
+        uf2_family(&[(0x1000_0000, &[7; 256])], RP2040_FAMILY),
+    )
+    .unwrap();
+    let r = super::run(&line, running()).await;
+    assert_eq!(
+        r.failure(),
+        text::target::uf2_wrong_chip("RP2040", "RP2350")
+    );
+    assert_released(&r.record);
 }

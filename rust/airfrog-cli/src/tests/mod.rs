@@ -307,32 +307,40 @@ pub(crate) async fn run_with(
     console: TestConsole,
     manifests: ManifestSource,
 ) -> Run {
-    let verbose = line.split_whitespace().any(|w| w == "--verbose");
-    let words = line.split_whitespace().filter(|w| *w != "--verbose");
-    let cli = TestCli::try_parse_from(std::iter::once("airfrog").chain(words))
-        .unwrap_or_else(|e| panic!("{line}: {e}"));
     let mut config = config;
     built_for(&mut config, &manifests);
     let fake = Fake::start(config);
     let mut console = console;
-    let result = {
-        let mut ctx = Context {
-            cli: "airfrog",
-            airfrog: Some(fake.host().to_string()),
-            airfrog_password: None,
-            serial_adapter: None,
-            verbose,
-            console: &mut console,
-            manifests,
-        };
-        crate::run(&cli.command, &mut ctx).await
-    };
+    let result = run_on(&fake, line, &mut console, manifests).await;
     let record = fake.finish();
     Run {
         result,
         lines: console.lines,
         record,
     }
+}
+
+/// Runs `line` against `fake`.
+pub(crate) async fn run_on(
+    fake: &Fake,
+    line: &str,
+    console: &mut TestConsole,
+    manifests: ManifestSource,
+) -> Result<(), Error> {
+    let verbose = line.split_whitespace().any(|w| w == "--verbose");
+    let words = line.split_whitespace().filter(|w| *w != "--verbose");
+    let cli = TestCli::try_parse_from(std::iter::once("airfrog").chain(words))
+        .unwrap_or_else(|e| panic!("{line}: {e}"));
+    let mut ctx = Context {
+        cli: "airfrog",
+        airfrog: Some(fake.host().to_string()),
+        airfrog_password: None,
+        serial_adapter: None,
+        verbose,
+        console,
+        manifests,
+    };
+    crate::run(&cli.command, &mut ctx).await
 }
 
 /// `--verbose`, or nothing.

@@ -108,6 +108,45 @@ async fn a_claim_held_elsewhere_is_busy() {
 }
 
 #[tokio::test]
+async fn a_wait_fails_when_another_client_has_the_claim() {
+    let f = fake(Config {
+        connections: 2,
+        claim_lasts: Duration::from_millis(500),
+        ..Config::default()
+    });
+    let airfrog = Airfrog::connect(f.host(), None).await.unwrap();
+    let other = Airfrog::connect(f.host(), None).await.unwrap();
+    let timeout = Duration::from_secs(1);
+    airfrog.claim(timeout).await.unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    other.claim(timeout).await.unwrap();
+    let e = airfrog
+        .wait_for_target(Duration::from_secs(5), |_| false)
+        .await
+        .unwrap_err();
+    assert_eq!(e, AirfrogError::Busy(String::new()));
+}
+
+#[tokio::test]
+async fn a_wait_continues_while_a_restart_waits() {
+    let f = fake(Config::default());
+    let airfrog = Airfrog::connect(f.host(), None).await.unwrap();
+    airfrog.claim(Duration::from_secs(1)).await.unwrap();
+    f.restart_waiting();
+    let found = airfrog
+        .wait_for_target(Duration::from_millis(2500), |_| false)
+        .await
+        .unwrap();
+    assert!(found.is_none());
+    airfrog.release();
+    drop(airfrog);
+    let kinds = f.finish().kinds();
+    // The claim, then two renewals.
+    let claims = kinds.iter().filter(|&&k| k == MessageType::CLAIM.0);
+    assert_eq!(claims.count(), 3, "{kinds:?}");
+}
+
+#[tokio::test]
 async fn a_claim_held_by_an_extension_is_busy_with_its_name() {
     let f = fake(Config {
         busy_claims: 1,

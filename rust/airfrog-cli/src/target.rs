@@ -26,6 +26,9 @@ const BOOTLOADER_WAIT: Duration = Duration::from_secs(15);
 /// How long Airfrog may take to identify the target.
 const IDENTIFY_WAIT: Duration = Duration::from_secs(15);
 
+/// How long Airfrog may take to respond to CLAIM.
+const CLAIM_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// The longest a SWD_MEMORY TARGET_CMD may take.
 const MEMORY_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -446,32 +449,52 @@ fn bootloader_service(target: &TargetInfo) -> Option<Service> {
         .find(|&b| target.identified() && target.offers(b))
 }
 
-/// The bootloader's PICOBOOT service, after getting the target into its
-/// bootloader where TARGET doesn't list it: with RESET's reset into the
-/// bootloader, otherwise with REBOOT2 into BOOTSEL on another PICOBOOT
-/// service TARGET lists. `None` where neither is possible.
-async fn bootloader(s: &Session) -> Result<Option<Service>, Error> {
-    let target = s.airfrog.target();
-    if let Some(service) = bootloader_service(&target) {
-        return Ok(Some(service));
-    }
-    if target.supports(Service::RESET, Operation::RESET_RESET_BOOT) {
-        s.airfrog.reset_boot().await.map_err(|e| s.fail(e))?;
-    } else if let Some(service) = Service::PICOBOOT.into_iter().find(|&p| target.offers(p)) {
-        let transport = AirfrogTarget::with_service(&s.airfrog, service)
-            .map_err(|e| Error::message(e.to_string()))?;
-        // REBOOT2 is the RP2350's PICOBOOT command.
-        let mut picoboot = Picoboot::with_target(transport, picoboot::Target::Rp2350);
-        let bootsel = RebootType::Bootsel {
-            disable_msd: false,
-            disable_picoboot: false,
-        };
-        picoboot
-            .reboot(bootsel, Duration::from_millis(10))
-            .await
-            .map_err(|e| Error::message(e.to_string()))?;
+/// How the target's bootloader is reached.
+enum Route {
+    /// TARGET lists the bootloader's PICOBOOT service.
+    Listed(Service),
+    /// RESET's reset into the bootloader.
+    Reset,
+    /// REBOOT2 into BOOTSEL on this PICOBOOT service.
+    Reboot2(Service),
+}
+
+/// `None` where `target`'s bootloader can't be reached.
+fn route(target: &TargetInfo) -> Option<Route> {
+    if let Some(service) = bootloader_service(target) {
+        Some(Route::Listed(service))
+    } else if target.supports(Service::RESET, Operation::RESET_RESET_BOOT) {
+        Some(Route::Reset)
     } else {
-        return Ok(None);
+        Service::PICOBOOT
+            .into_iter()
+            .find(|&p| target.offers(p))
+            .map(Route::Reboot2)
+    }
+}
+
+/// The bootloader's PICOBOOT service, after getting the target into its
+/// bootloader where TARGET doesn't list it. `None` where that isn't
+/// possible.
+async fn bootloader(s: &Session) -> Result<Option<Service>, Error> {
+    match route(&s.airfrog.target()) {
+        None => return Ok(None),
+        Some(Route::Listed(service)) => return Ok(Some(service)),
+        Some(Route::Reset) => s.airfrog.reset_boot().await.map_err(|e| s.fail(e))?,
+        Some(Route::Reboot2(service)) => {
+            let transport = AirfrogTarget::with_service(&s.airfrog, service)
+                .map_err(|e| Error::message(e.to_string()))?;
+            // REBOOT2 is the RP2350's PICOBOOT command.
+            let mut picoboot = Picoboot::with_target(transport, picoboot::Target::Rp2350);
+            let bootsel = RebootType::Bootsel {
+                disable_msd: false,
+                disable_picoboot: false,
+            };
+            picoboot
+                .reboot(bootsel, Duration::from_millis(10))
+                .await
+                .map_err(|e| Error::message(e.to_string()))?;
+        }
     }
     let target = s
         .airfrog
@@ -495,7 +518,38 @@ pub(crate) async fn cmd_program(
         ))
     })?;
     let s = connect(ctx).await?;
-    let Some(service) = bootloader(&s).await? else {
+    program_claimed(ctx, &s, args, &uf2).await
+}
+
+/// Claims the target, programs it and releases it.  A target that can't be
+/// programmed isn't claimed.
+pub(crate) async fn program_claimed(
+    ctx: &mut Context<'_>,
+    s: &Session,
+    args: &TargetProgramArgs,
+    uf2: &Uf2,
+) -> Result<(), Error> {
+    if route(&s.airfrog.target()).is_none() {
+        return Err(Error::message(text::target::NOT_PROGRAMMABLE));
+    }
+    // Held across the reboots, so no other client can claim the target.
+    s.airfrog
+        .claim(CLAIM_TIMEOUT)
+        .await
+        .map_err(|e| s.fail(e))?;
+    let result = program(ctx, s, args, uf2).await;
+    s.airfrog.release();
+    result
+}
+
+/// `target program`'s steps, with the target claimed.
+async fn program(
+    ctx: &mut Context<'_>,
+    s: &Session,
+    args: &TargetProgramArgs,
+    uf2: &Uf2,
+) -> Result<(), Error> {
+    let Some(service) = bootloader(s).await? else {
         return Err(Error::message(text::target::NOT_PROGRAMMABLE));
     };
     let picoboot_error = |e: picoboot::Error| Error::message(e.to_string());

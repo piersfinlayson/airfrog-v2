@@ -69,6 +69,10 @@ const IDENTIFY_TIMEOUT: Duration = Duration::from_secs(15);
 /// The limit on a RESET operation.  Each of its times is at most 10 s.
 pub(crate) const RESET_TIMEOUT: Duration = Duration::from_secs(35);
 
+/// How often a wait for a TARGET renews a claim.  Airfrog ends a claim 10 s
+/// after it was last renewed.
+const CLAIM_RENEWAL: Duration = Duration::from_secs(2);
+
 /// A logged-in connection to Airfrog.  Clones share the connection, which
 /// closes when the last clone is dropped.
 #[derive(Clone)]
@@ -257,12 +261,17 @@ impl Airfrog {
     /// time.  Over serial TARGET is requested until then. Each request is
     /// limited to 5 s whatever `timeout` is, and one Airfrog doesn't answer
     /// fails with `Timeout` and closes the connection.
+    ///
+    /// The wait renews a claim this connection holds.  It fails with
+    /// [`AirfrogError::Busy`] when another client or an extension has taken
+    /// the claim.
     pub async fn wait_for_target(
         &self,
         timeout: Duration,
         condition: impl Fn(&TargetInfo) -> bool,
     ) -> Result<Option<TargetInfo>> {
         let deadline = Instant::now() + timeout;
+        let mut renewed: Option<Instant> = None;
         loop {
             let interval = {
                 let mut state = self.session.state();
@@ -272,6 +281,16 @@ impl Airfrog {
                 }
                 if let Some(e) = state.link.closed() {
                     return Err(e.clone());
+                }
+                if state.claims > 0
+                    && Instant::now() < deadline
+                    && renewed.is_none_or(|at| at.elapsed() >= CLAIM_RENEWAL)
+                {
+                    match state.link.request(CLAIM, &[], CONNECT_TIMEOUT) {
+                        // The claim continues while a graceful RESTART waits.
+                        Ok(_) | Err(AirfrogError::Restarting) => renewed = Some(Instant::now()),
+                        Err(e) => return Err(e),
+                    }
                 }
                 state.link.target_interval()
             };

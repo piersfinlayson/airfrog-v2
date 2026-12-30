@@ -29,8 +29,9 @@ use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 use std::collections::BTreeMap;
 use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tungstenite::protocol::CloseFrame;
 use tungstenite::protocol::frame::coding::CloseCode;
@@ -46,6 +47,9 @@ const FLASH_START: u32 = 0x1000_0000;
 const FLASH_END: u32 = 0x1200_0000;
 const SECTOR: u32 = 4096;
 const ERASE_BLOCK: u32 = 0x10000;
+
+/// How often a connection waiting for a request checks for a TARGET to send.
+const IDLE_INTERVAL: Duration = Duration::from_millis(10);
 
 /// TARGET's fields.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,8 +187,8 @@ pub struct Config {
     /// The interface HELLO reports, which sets what Airfrog allows.
     pub interface: Interface,
     pub max_transfer: u32,
-    /// The connections the fake accepts, one after another.  State is kept
-    /// between them.
+    /// The connections the fake accepts.  They share its state and may be
+    /// open at the same time.
     pub connections: usize,
     pub target: Target,
     /// CLAIMs answered with BUSY before one succeeds.
@@ -228,6 +232,11 @@ pub struct Config {
     /// blocks done by then and fails with TRANSFER_FAILED, as Airfrog's does.
     /// 0 for instant erases.
     pub erase_block_ms: u32,
+    /// How long a claim lasts after the last request that renews it.
+    pub claim_lasts: Duration,
+    /// How long after a reset or reboot the target is identified.  TARGET
+    /// shows identification in progress until then.
+    pub boot_delay: Duration,
 }
 
 impl Default for Config {
@@ -254,6 +263,8 @@ impl Default for Config {
             device: Device::default(),
             memory_fault_from: None,
             erase_block_ms: 0,
+            claim_lasts: Duration::from_secs(10),
+            boot_delay: Duration::ZERO,
         }
     }
 }
@@ -283,6 +294,9 @@ pub struct Record {
     pub target: Option<Target>,
     /// Airfrog's own state at the end.
     pub device: Device,
+    /// The connection, by its index from 0, each time one claimed the target
+    /// while it didn't hold the claim.
+    pub claims: Vec<usize>,
     flash: BTreeMap<u32, u8>,
 }
 
@@ -303,7 +317,8 @@ impl Record {
 /// A running fake.
 pub struct Fake {
     host: String,
-    handle: JoinHandle<Record>,
+    server: Arc<Mutex<Server>>,
+    handle: JoinHandle<()>,
 }
 
 impl Fake {
@@ -312,21 +327,27 @@ impl Fake {
     pub fn start(config: Config) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let host = listener.local_addr().unwrap().to_string();
+        let connections = config.connections;
+        let server = Arc::new(Mutex::new(Server::new(config)));
+        let shared = server.clone();
         let handle = std::thread::spawn(move || {
-            let mut server = Server::new(config);
-            for _ in 0..server.config.connections {
+            let mut threads = Vec::new();
+            for id in 0..connections {
                 let Ok((stream, _)) = listener.accept() else {
                     break;
                 };
-                server.serve(stream);
+                let server = shared.clone();
+                threads.push(std::thread::spawn(move || serve(&server, id, stream)));
             }
-            let mut record = server.record;
-            record.target = Some(server.target);
-            record.device = server.device;
-            record.flash = server.memory;
-            record
+            for thread in threads {
+                thread.join().unwrap();
+            }
         });
-        Self { host, handle }
+        Self {
+            host,
+            server,
+            handle,
+        }
     }
 
     /// `host:port` to connect to.
@@ -334,10 +355,31 @@ impl Fake {
         &self.host
     }
 
+    /// The connection, by its index from 0, that holds the claim.
+    pub fn claim_holder(&self) -> Option<usize> {
+        lock(&self.server).claim_holder()
+    }
+
+    /// Answers each later CLAIM with RESTARTING, as while a graceful RESTART
+    /// waits.
+    pub fn restart_waiting(&self) {
+        lock(&self.server).restarting_left = usize::MAX;
+    }
+
     /// Waits for every connection to close and returns what the fake saw.
     pub fn finish(self) -> Record {
-        self.handle.join().unwrap()
+        self.handle.join().unwrap();
+        let server = lock(&self.server);
+        let mut record = server.record.clone();
+        record.target = Some(server.target.clone());
+        record.device = server.device.clone();
+        record.flash = server.memory.clone();
+        record
     }
+}
+
+fn lock(server: &Mutex<Server>) -> MutexGuard<'_, Server> {
+    server.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The public half of the Ed25519 key `secret`.
@@ -387,10 +429,13 @@ struct Server {
     commands: usize,
     target_cmds: usize,
     requests: usize,
+    /// The claim's holder and when it was last renewed.
+    claim: Option<(usize, Instant)>,
 }
 
 /// One connection's state.
 struct Conn {
+    id: usize,
     ws: WebSocket<TcpStream>,
     rx: u64,
     tx: u64,
@@ -398,7 +443,8 @@ struct Conn {
     k: Option<[u8; awp::KEY_LEN]>,
     ns: [u8; awp::NONCE_LEN],
     logged_in: bool,
-    claimed: bool,
+    /// The target after [`Config::boot_delay`], and when.
+    booting: Option<(Instant, Target)>,
     /// The flags a response has: RESPONSE, or 0 without
     /// [`Config::response_flag`].
     response_flag: u16,
@@ -434,10 +480,22 @@ impl Server {
             commands: 0,
             target_cmds: 0,
             requests: 0,
+            claim: None,
         }
     }
 
-    fn serve(&mut self, stream: TcpStream) {
+    fn claim_holder(&self) -> Option<usize> {
+        self.claim
+            .filter(|(_, at)| at.elapsed() < self.config.claim_lasts)
+            .map(|(id, _)| id)
+    }
+
+    fn holds(&self, c: &Conn) -> bool {
+        self.claim_holder() == Some(c.id)
+    }
+
+    /// Opens a connection: sends HELLO, and TARGET without a password.
+    fn open(&mut self, id: usize, stream: TcpStream) -> Option<Conn> {
         #[allow(clippy::result_large_err)]
         let callback = |req: &Request, mut resp: Response| -> Result<Response, ErrorResponse> {
             let offered = req
@@ -454,14 +512,13 @@ impl Server {
                 .insert("Sec-WebSocket-Protocol", awp::SUBPROTOCOL.parse().unwrap());
             Ok(resp)
         };
-        let Ok(ws) = tungstenite::accept_hdr(stream, callback) else {
-            return;
-        };
+        let ws = tungstenite::accept_hdr(stream, callback).ok()?;
         let mut ns = [0u8; awp::NONCE_LEN];
         ns.iter_mut()
             .enumerate()
             .for_each(|(i, b)| *b = (i as u8).wrapping_mul(37).wrapping_add(self.requests as u8));
         let mut c = Conn {
+            id,
             ws,
             rx: 0,
             tx: 0,
@@ -469,7 +526,7 @@ impl Server {
             k: None,
             ns,
             logged_in: false,
-            claimed: false,
+            booting: None,
             response_flag: if self.config.response_flag {
                 HeaderFlag::RESPONSE.0
             } else {
@@ -495,46 +552,36 @@ impl Server {
             self.config.iterations,
             self.config.interface,
         );
-        if c.send(MessageType::HELLO, &hello).is_err() {
-            return;
+        c.send(MessageType::HELLO, &hello).ok()?;
+        if c.logged_in {
+            c.send(MessageType::TARGET, &self.target.payload()).ok()?;
         }
-        if c.logged_in && c.send(MessageType::TARGET, &self.target.payload()).is_err() {
-            return;
-        }
-
-        let end = loop {
-            match self.next(&mut c) {
-                Ok(()) => {}
-                Err(end) => break end,
-            }
-        };
-        let close = match end {
-            End::Closed => None,
-            End::Code(code) => Some((code, String::new())),
-            End::Reason(code, reason) => Some((code, reason)),
-        };
-        if let Some((code, reason)) = close {
-            self.record.closes.push(code.0);
-            let _ = c.ws.close(Some(CloseFrame {
-                code: CloseCode::from(code.0),
-                reason: reason.into(),
-            }));
-            let _ = c.ws.flush();
-            // Reads until the client's close frame or the socket ends.
-            while c.ws.read().is_ok() {}
-        }
+        Some(c)
     }
 
-    /// Reads and answers one request.
-    fn next(&mut self, c: &mut Conn) -> Result<(), End> {
-        let bytes = loop {
-            match c.ws.read() {
-                Ok(Message::Binary(b)) => break b,
-                Ok(Message::Close(_)) | Err(_) => return Err(End::Closed),
-                Ok(Message::Text(_)) => return Err(End::Code(awp::CloseCode::PROTOCOL_ERROR)),
-                Ok(_) => {}
-            }
-        };
+    /// Sends the TARGET due after [`Config::boot_delay`].
+    fn booted(&mut self, c: &mut Conn) -> Result<(), End> {
+        if c.booting
+            .as_ref()
+            .is_none_or(|(at, _)| Instant::now() < *at)
+        {
+            return Ok(());
+        }
+        if let Some((_, target)) = c.booting.take() {
+            self.target = target;
+            c.send(MessageType::TARGET, &self.target.payload())?;
+        }
+        Ok(())
+    }
+
+    /// Starts identification of `target`, the target after a reset or reboot.
+    fn boot(&mut self, c: &mut Conn, target: Target) -> Result<(), End> {
+        c.booting = Some((Instant::now() + self.config.boot_delay, target));
+        self.booted(c)
+    }
+
+    /// Answers one request.
+    fn next(&mut self, c: &mut Conn, bytes: &[u8]) -> Result<(), End> {
         if bytes.len() < awp::HEADER_LEN {
             return Err(End::Code(awp::CloseCode::PROTOCOL_ERROR));
         }
@@ -632,13 +679,22 @@ impl Server {
                 } else if self.restarting_left > 0 {
                     self.restarting_left -= 1;
                     c.send_error(ErrorCode::RESTARTING)?;
+                } else if self.claim_holder().is_some_and(|id| id != c.id) {
+                    let mut detail = ErrorCode::BUSY.0.to_le_bytes().to_vec();
+                    detail.extend_from_slice(&0u16.to_le_bytes());
+                    c.respond(MessageType::ERROR, &detail)?;
                 } else {
-                    c.claimed = true;
+                    if !self.holds(c) {
+                        self.record.claims.push(c.id);
+                    }
+                    self.claim = Some((c.id, Instant::now()));
                     c.respond(MessageType::CLAIM, &[])?;
                 }
             }
             MessageType::RELEASE if payload.is_empty() => {
-                c.claimed = false;
+                if self.claim.is_some_and(|(id, _)| id == c.id) {
+                    self.claim = None;
+                }
                 // A client sends its next request only after this response.
                 std::thread::sleep(Duration::from_millis(30));
                 if c.message_waiting() {
@@ -702,14 +758,17 @@ impl Server {
         let cmd_index = self.target_cmds;
         self.target_cmds += 1;
         if self.config.claim_ends_before == Some(cmd_index) {
-            c.claimed = false;
+            self.claim = None;
         }
 
         if !self.target.supports(service, operation) {
             return c.send_error(ErrorCode::NOT_OFFERED);
         }
-        if !c.claimed && (service, operation) != (Service::SWD_MEMORY, Operation::SWD_MEMORY_READ) {
-            return c.send_error(ErrorCode::NOT_CLAIMED);
+        if (service, operation) != (Service::SWD_MEMORY, Operation::SWD_MEMORY_READ) {
+            if !self.holds(c) {
+                return c.send_error(ErrorCode::NOT_CLAIMED);
+            }
+            self.claim = Some((c.id, Instant::now()));
         }
         match (service, operation) {
             (Service::RESET, Operation::RESET_RESET | Operation::RESET_RESET_BOOT)
@@ -854,9 +913,10 @@ impl Server {
         if payload.len() != awp::IDENTIFY_HEAD + size_of::<Firmware>() * count {
             return Err(End::Code(awp::CloseCode::PROTOCOL_ERROR));
         }
-        if !c.claimed {
+        if !self.holds(c) {
             return c.send_error(ErrorCode::NOT_CLAIMED);
         }
+        self.claim = Some((c.id, Instant::now()));
         let listed: Vec<u32> = payload[awp::IDENTIFY_HEAD..]
             .chunks(size_of::<Firmware>())
             .map(|f| u32::from_le_bytes(f.try_into().unwrap()))
@@ -888,12 +948,12 @@ impl Server {
         self.target = Target::identifying();
         c.send(MessageType::TARGET, &self.target.payload())?;
         c.respond(MessageType::TARGET_CMD, &[])?;
-        self.target = if boot {
+        let target = if boot {
             Target::rp2350_boot_rom()
         } else {
             self.config.running_target.clone()
         };
-        c.send(MessageType::TARGET, &self.target.payload())
+        self.boot(c, target)
     }
 
     fn command(&mut self, c: &mut Conn, fields: &[u8]) -> Result<(), End> {
@@ -991,10 +1051,63 @@ impl Server {
         if let Some(target) = reboot.filter(|_| self.config.reboots) {
             self.target = Target::identifying();
             c.send(MessageType::TARGET, &self.target.payload())?;
-            self.target = target;
-            c.send(MessageType::TARGET, &self.target.payload())?;
+            self.boot(c, target)?;
         }
         Ok(())
+    }
+}
+
+/// Serves connection `id` until it ends.  `server` is locked while a request
+/// is answered, not while one is waited for.
+fn serve(server: &Mutex<Server>, id: usize, stream: TcpStream) {
+    let Some(mut c) = lock(server).open(id, stream) else {
+        return;
+    };
+    let idle = c.ws.get_ref().set_read_timeout(Some(IDLE_INTERVAL));
+    idle.unwrap();
+    let end = loop {
+        let result = match c.ws.read() {
+            Ok(Message::Binary(bytes)) => lock(server).next(&mut c, &bytes),
+            Ok(Message::Text(_)) => Err(End::Code(awp::CloseCode::PROTOCOL_ERROR)),
+            Ok(Message::Close(_)) => Err(End::Closed),
+            Ok(_) => Ok(()),
+            Err(tungstenite::Error::Io(e))
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                lock(server).booted(&mut c)
+            }
+            Err(_) => Err(End::Closed),
+        };
+        if let Err(end) = result {
+            break end;
+        }
+    };
+    let close = match end {
+        End::Closed => None,
+        End::Code(code) => Some((code, String::new())),
+        End::Reason(code, reason) => Some((code, reason)),
+    };
+    {
+        let mut server = lock(server);
+        if server.claim.is_some_and(|(holder, _)| holder == id) {
+            server.claim = None;
+        }
+        if let Some((code, _)) = &close {
+            server.record.closes.push(code.0);
+        }
+    }
+    if let Some((code, reason)) = close {
+        let _ = c.ws.get_ref().set_read_timeout(None);
+        let _ = c.ws.close(Some(CloseFrame {
+            code: CloseCode::from(code.0),
+            reason: reason.into(),
+        }));
+        let _ = c.ws.flush();
+        // Reads until the client's close frame or the socket ends.
+        while c.ws.read().is_ok() {}
     }
 }
 
