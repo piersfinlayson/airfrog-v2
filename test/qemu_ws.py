@@ -1588,9 +1588,10 @@ def net_event(c, handle, timeout=10):
 def net_opened(c, kind, port, host=None, pem=None):
     """Opens a socket and waits for AFX_SOCKET_OPEN. Returns the handle and
     the OPEN status. The network task frees a closed socket's RAM after
-    afx_socket_close() returns, so NO_MEMORY is tried again for 2 s."""
+    afx_socket_close() returns, so NO_MEMORY, or an empty reply for lack of
+    memory, is tried again for 2 s."""
     deadline = time.time() + 2
-    while (r := net_open(c, kind, port, host, pem))[0] == ERR_NO_MEMORY and time.time() < deadline:
+    while (r := net_open(c, kind, port, host, pem))[0] in (ERR_NO_MEMORY, None) and time.time() < deadline:
         time.sleep(0.1)
     r, h = r
     if r != 0:
@@ -1836,7 +1837,8 @@ def net_tests(c, image, serial):
     ext_cmd(c, b"kz" + struct.pack("<I", 0))
     closed = net_close(c, tcp[0])
     h, status = net_opened(c, b"t", port["echo"])
-    check(closed == 0 and status == 0, f"a socket closed is free for another: {closed}, {status}")
+    # The close's reply can be empty for lack of memory.
+    check(closed in (0, None) and status == 0, f"a socket closed is free for another: {closed}, {status}")
     for h in tcp[1:]:
         net_close(c, h)
 
@@ -2946,8 +2948,12 @@ def main():
     time.sleep(1)
     f = Client()
     check(f.status == 101 and hello(f)["rev"] == 1, "a session that closes frees its place")
-    for f in full[:15]:
-        f.sock.close()
+    # One at a time, as QEMU's network card loses packets that arrive together.
+    for client in full[:15] + [f]:
+        client.sock.shutdown(socket.SHUT_WR)
+        while client.sock.recv(4096):
+            pass
+        client.sock.close()
 
     led_tests(first)
 

@@ -42,9 +42,14 @@
 # installs. Builds go to OUT/<model>/ (default: build/qemu). QEMU's serial port
 # is TCP port SERIAL_PORT. Each run's serial output also goes to its own log
 # in OUT/<model>/: uart.log with --serve, else uart-ws.log, uart-restarted.log,
-# uart-ota.log and uart-recovery-<case>.log. When a test fails, the last 200
-# lines of its run's log are printed. QEMU only logs serial output while
+# uart-ota.log and uart-recovery-<case>.log. QEMU only logs serial output while
 # something is connected to the serial port.
+#
+# Each test run also records the packets of QEMU's network, in a .pcap file
+# beside its log, and the network card's receive events, in a -card.log file.
+# When a test fails, the last 200 lines of the log are printed, then
+# ci/qemu-packets.py displays the recording's last packets, and both files are
+# kept. A passing run's are removed.
 #
 # WAMR's source comes from ci/fetch-wamr.sh, which WAMR_SRC is passed to,
 # Monocypher's from ci/fetch-monocypher.sh and the home page's noble.js from
@@ -166,7 +171,7 @@ for i in range(2, len(sys.argv), 2):
     fi
     qemu_args=(-M "${target}" -m 4M -nographic
         -drive "file=${build}/flash.bin,if=mtd,format=raw"
-        -nic "user,model=open_eth,hostfwd=tcp:127.0.0.1:${PORT}-:80"
+        -nic "user,id=net,model=open_eth,hostfwd=tcp:127.0.0.1:${PORT}-:80"
         -monitor none)
     # Sets serial_args to QEMU's serial port with its output in log $2. With
     # $1 on, QEMU waits for a client before it starts the firmware.
@@ -175,14 +180,25 @@ for i in range(2, len(sys.argv), 2):
             "socket,id=serial,host=127.0.0.1,port=${SERIAL_PORT},server=on,wait=$1,logfile=$2"
             -serial chardev:serial)
     }
+    # Sets record_args to record the network's packets in pcap and the card's
+    # receive events in card_log, both beside log $1.
+    record() {
+        pcap="${1%.log}.pcap"
+        card_log="${1%.log}-card.log"
+        keep_pcap=0
+        record_args=(-object "filter-dump,id=dump,netdev=net,file=${pcap}"
+            -trace "open_eth_receive*" -msg timestamp=on -D "${card_log}")
+    }
     # A test failed. Prints the last 200 lines of its run's log.
     failed() {
         status=1
+        keep_pcap=1
         echo "Last 200 lines of $1:" >&2
         tail -n 200 "$1" >&2
     }
     # Stops QEMU. A QEMU whose CPU thread hangs holding its lock doesn't act
-    # on SIGTERM, so it is killed after 10 s and the run fails.
+    # on SIGTERM, so it is killed after 10 s and the run fails. After a failed
+    # test, displays the recording's last packets.
     stop_qemu() {
         kill "${qemu_pid}" 2>/dev/null || true
         for _ in $(seq 1 50); do
@@ -195,6 +211,12 @@ for i in range(2, len(sys.argv), 2):
             status=1
         fi
         wait "${qemu_pid}" 2>/dev/null || true
+        if [ "${keep_pcap}" = 0 ]; then
+            rm -f "${pcap}" "${card_log}"
+        else
+            "${python_bin}/python3" -I "${SCRIPT_DIR}/qemu-packets.py" "${pcap}" "${card_log}" >&2 ||
+                echo "Couldn't display ${pcap}" >&2
+        fi
     }
     flash
     if [ "${serve}" = 1 ]; then
@@ -203,9 +225,11 @@ for i in range(2, len(sys.argv), 2):
         echo "Airfrog on 127.0.0.1:${PORT}, serial on 127.0.0.1:${SERIAL_PORT}, its log in ${log}" >&2
         exec "${qemu}" "${qemu_args[@]}" "${serial_args[@]}"
     fi
+    rm -f "${build}"/uart-*.pcap "${build}"/uart-*-card.log
     log="${build}/uart-ws.log"
     serial off "${log}"
-    "${qemu}" -no-reboot "${qemu_args[@]}" "${serial_args[@]}" &
+    record "${log}"
+    "${qemu}" -no-reboot "${qemu_args[@]}" "${serial_args[@]}" "${record_args[@]}" &
     qemu_pid=$!
     echo "Testing ${model}" >&2
     if ! "${python_bin}/python3" -I -u "${ROOT}/test/qemu_ws.py" "${PORT}" \
@@ -216,7 +240,8 @@ for i in range(2, len(sys.argv), 2):
 
     log="${build}/uart-restarted.log"
     serial off "${log}"
-    "${qemu}" -no-reboot "${qemu_args[@]}" "${serial_args[@]}" &
+    record "${log}"
+    "${qemu}" -no-reboot "${qemu_args[@]}" "${serial_args[@]}" "${record_args[@]}" &
     qemu_pid=$!
     echo "Testing ${model} after a restart" >&2
     if ! "${python_bin}/python3" -I -u "${ROOT}/test/qemu_ws.py" "${PORT}" \
@@ -228,7 +253,8 @@ for i in range(2, len(sys.argv), 2):
     flash
     log="${build}/uart-ota.log"
     serial off "${log}"
-    "${qemu}" "${qemu_args[@]}" "${serial_args[@]}" &
+    record "${log}"
+    "${qemu}" "${qemu_args[@]}" "${serial_args[@]}" "${record_args[@]}" &
     qemu_pid=$!
     echo "Testing ${model}'s serial and update" >&2
     if ! "${python_bin}/python3" -I -u "${ROOT}/test/qemu_ota.py" "${PORT}" "${SERIAL_PORT}" \
@@ -286,7 +312,9 @@ open(sys.argv[3], 'wb').write(d)" "${SCRIPT_DIR}" "${OUT}/${model}-factory/bootl
         # serial port, so the test reads the bootloader's output.
         log="${build}/uart-recovery-${recovery_case}.log"
         serial on "${log}"
-        "${qemu}" ${reboot[@]+"${reboot[@]}"} "${qemu_args[@]}" "${serial_args[@]}" &
+        record "${log}"
+        "${qemu}" ${reboot[@]+"${reboot[@]}"} "${qemu_args[@]}" "${serial_args[@]}" \
+            "${record_args[@]}" &
         qemu_pid=$!
         echo "Testing ${model}'s recovery: ${recovery_case}" >&2
         if ! "${python_bin}/python3" -I -u "${ROOT}/test/qemu_recovery.py" "${PORT}" \

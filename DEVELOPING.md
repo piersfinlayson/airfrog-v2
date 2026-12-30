@@ -421,6 +421,11 @@ commissions it with its release files in QEMU for each model. It then runs:
 QEMU doesn't emulate One
 ROM's I2C device, so One ROM never responds over I2C.
 
+When a test fails, `ci/qemu.sh` displays the end of the firmware's log and the
+last packets of QEMU's network, marking those the network card didn't store. It
+keeps the recording and the card's log beside the firmware's log in
+`build/qemu/MODEL/`.
+
 ```bash
 ci/test-home-page.sh
 ```
