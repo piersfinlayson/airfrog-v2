@@ -319,7 +319,7 @@ fn a_package_contains_the_metadata_and_the_image() {
     let path = package_in(dir.path(), &metadata()).unwrap();
     assert_eq!(path, dir.path().join("hello-1.0.0.afx"));
     let mut zip = ZipArchive::new(File::open(&path).unwrap()).unwrap();
-    let mut names: Vec<_> = zip.file_names().map(String::from).collect();
+    let mut names: Vec<_> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
     names.sort();
     assert_eq!(
         names,

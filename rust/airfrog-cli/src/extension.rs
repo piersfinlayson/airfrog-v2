@@ -405,7 +405,7 @@ fn read_package(
     let mut total = 0;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|_| invalid())?;
-        let path = entry.name().to_string();
+        let path = entry.name().map_err(|_| invalid())?.into_owned();
         let wanted = path == "extension-meta.json"
             || path
                 .strip_prefix("images/")

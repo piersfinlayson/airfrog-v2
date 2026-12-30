@@ -22,7 +22,7 @@ tempfile = "3"
 toml = "1"
 url = "2"
 wasmparser = { version = "0.245", default-features = false, features = ["std"] }
-zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [build-dependencies]
 toml = "1"

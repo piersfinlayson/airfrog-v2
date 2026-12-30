@@ -735,7 +735,7 @@ fn entries(path: &Path) -> Vec<(String, Vec<u8>)> {
             let mut entry = zip.by_index(i).unwrap();
             let mut bytes = Vec::new();
             entry.read_to_end(&mut bytes).unwrap();
-            (entry.name().to_owned(), bytes)
+            (entry.name().unwrap().into_owned(), bytes)
         })
         .collect();
     entries.sort();
