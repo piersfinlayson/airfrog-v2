@@ -13,6 +13,7 @@
 #include "platform_api_extension.h"
 #include "esp_heap_caps.h"
 #include "sdkconfig.h"
+#include "soc/ext_mem_defs.h"
 
 static void *
 alloc_aligned(size_t size, uint32_t caps)
@@ -65,6 +66,17 @@ int
 os_mprotect(void *addr, size_t size, int prot)
 {
     return 0;
+}
+
+// The instruction bus address of XIP code loaded from a data bus address, for
+// wamr/patches/runtime/.
+void *
+os_get_ibus_mirror(void *addr)
+{
+    uintptr_t a = (uintptr_t)addr;
+    if (a >= SOC_DRAM_FLASH_ADDRESS_LOW && a < SOC_DRAM_FLASH_ADDRESS_HIGH)
+        a = a - SOC_DRAM_FLASH_ADDRESS_LOW + SOC_IRAM_FLASH_ADDRESS_LOW;
+    return (void *)a;
 }
 
 void

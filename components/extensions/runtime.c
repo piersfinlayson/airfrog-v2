@@ -38,6 +38,7 @@
 #include "esp_freertos_hooks.h"
 #include "native.h"
 #include "sdkconfig.h"
+#include "soc/ext_mem_defs.h"
 #include "storage.h"
 
 // The callback limit counts the
@@ -404,7 +405,17 @@ void *ext_ptr(ext_module_t *m, uint32_t app, uint32_t len) {
     return wasm_runtime_addr_app_to_native(m->inst, app);
 }
 
-// The module's address, in a mapping of the pages it is in.
+static void unmap(slot_t *s) {
+    if (--s->map->modules == 0) {
+        esp_partition_munmap(s->map->handle);
+    }
+    s->map = NULL;
+    set_busy(s, false);
+}
+
+// The module's data bus address, in a mapping of the pages it is in. The
+// mapping is on the instruction bus, which allows only aligned 32-bit reads of
+// data. The same flash is at the same offset on the data bus.
 static const uint8_t *map(slot_t *s) {
     uint32_t offset = s->w.module_offset & ~(uint32_t)(CONFIG_MMU_PAGE_SIZE - 1);
     uint32_t end = (s->w.module_offset + s->w.module_len + CONFIG_MMU_PAGE_SIZE - 1) &
@@ -434,21 +445,21 @@ static const uint8_t *map(slot_t *s) {
     s->map->modules++;
     // A mapping that overlaps another without being inside it maps their
     // shared pages a second time. A flash write invalidates the cache at
-    // one address of each page, so this one can still have the code of a
-    // module that ran from there before.
-    esp_cache_msync((void *)(s->map->ptr + (offset - s->map->offset)),
-                    end - offset,
-                    ESP_CACHE_MSYNC_FLAG_DIR_M2C |
-                        ESP_CACHE_MSYNC_FLAG_TYPE_INST);
-    return s->map->ptr + (s->w.module_offset - s->map->offset);
-}
-
-static void unmap(slot_t *s) {
-    if (--s->map->modules == 0) {
-        esp_partition_munmap(s->map->handle);
+    // one address of each page, so this one can still have the code or data
+    // of a module that ran from there before.
+    const uint8_t *code = s->map->ptr + (offset - s->map->offset);
+    const uint8_t *data =
+        code - SOC_IRAM_FLASH_ADDRESS_LOW + SOC_DRAM_FLASH_ADDRESS_LOW;
+    if (esp_cache_msync((void *)code, end - offset,
+                        ESP_CACHE_MSYNC_FLAG_DIR_M2C |
+                            ESP_CACHE_MSYNC_FLAG_TYPE_INST) != ESP_OK ||
+        esp_cache_msync((void *)data, end - offset,
+                        ESP_CACHE_MSYNC_FLAG_DIR_M2C |
+                            ESP_CACHE_MSYNC_FLAG_TYPE_DATA) != ESP_OK) {
+        unmap(s);
+        return NULL;
     }
-    s->map = NULL;
-    set_busy(s, false);
+    return data + (s->w.module_offset - offset);
 }
 
 // Releases everything the module holds and frees it. Its deferred work runs

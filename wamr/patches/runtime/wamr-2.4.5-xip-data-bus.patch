@@ -1,0 +1,33 @@
+diff --git a/core/iwasm/aot/aot_loader.c b/core/iwasm/aot/aot_loader.c
+index 771ef87..842b69f 100644
+--- a/core/iwasm/aot/aot_loader.c
++++ b/core/iwasm/aot/aot_loader.c
+@@ -2718,6 +2718,11 @@ try_merge_data_and_text(const uint8 **buf, const uint8 **buf_end,
+ }
+ #endif /* ! defined(BH_PLATFORM_NUTTX) && !defined(BH_PLATFORM_ESP_IDF) */
+ 
++#if defined(BH_PLATFORM_ESP_IDF)
++void *
++os_get_ibus_mirror(void *addr);
++#endif
++
+ static bool
+ load_text_section(const uint8 *buf, const uint8 *buf_end, AOTModule *module,
+                   char *error_buf, uint32 error_buf_size)
+@@ -2732,6 +2737,16 @@ load_text_section(const uint8 *buf, const uint8 *buf_end, AOTModule *module,
+     /* The layout is: literal size + literal + code (with plt table) */
+     read_uint32(buf, buf_end, module->literal_size);
+ 
++#if defined(BH_PLATFORM_ESP_IDF)
++    /* XIP code is run from the instruction bus. The rest of the file can be
++       read from the data bus, which allows byte reads. */
++    if (module->is_indirect_mode) {
++        size_t text_size = (size_t)(buf_end - buf);
++        buf = os_get_ibus_mirror((void *)buf);
++        buf_end = buf + text_size;
++    }
++#endif
++
+     /* literal data is at beginning of the text section */
+     module->literal = (uint8 *)buf;
+     module->code = (void *)(buf + module->literal_size);

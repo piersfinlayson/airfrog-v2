@@ -131,7 +131,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: airfrog-v2/build/wamr
-          key: wamr-${{ hashFiles('airfrog-v2/wamr/commit') }}
+          key: wamr-${{ hashFiles('airfrog-v2/wamr/commit', 'airfrog-v2/wamr/patches/runtime/*.patch') }}
 
       - name: Build
         run: |
@@ -182,7 +182,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: airfrog-v2/build/wamr
-          key: wamr-${{ hashFiles('airfrog-v2/wamr/commit') }}
+          key: wamr-${{ hashFiles('airfrog-v2/wamr/commit', 'airfrog-v2/wamr/patches/runtime/*.patch') }}
 
       - name: Install QEMU's libraries
         run: |

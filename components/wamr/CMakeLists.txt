@@ -1,7 +1,8 @@
 # WAMR's runtime from the checkout ci/fetch-wamr.sh makes, built with the
 # platform layer in platform/: AOT only, with reference types and the thread
 # manager, whose terminate flag the AOT code checks, and without shared
-# memory, libc-builtin or WASI. AIRFROG_WAMR_DIR is another checkout of the same commit.
+# memory, libc-builtin or WASI. AIRFROG_WAMR_DIR is another checkout of the same commit,
+# with wamr/patches/runtime/ applied.
 if(NOT DEFINED AIRFROG_WAMR_DIR)
     get_filename_component(AIRFROG_WAMR_DIR "${CMAKE_CURRENT_LIST_DIR}/../../build/wamr" ABSOLUTE)
 endif()
@@ -60,6 +61,10 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     list(JOIN checkout "." checkout)
     if(NOT checkout STREQUAL version)
         message(FATAL_ERROR "WAMR in ${WAMR_ROOT_DIR} is ${checkout}, not wamr/version's ${version}. Run ci/fetch-wamr.sh.")
+    endif()
+    file(STRINGS "${WAMR_ROOT_DIR}/core/iwasm/aot/aot_loader.c" patched REGEX "os_get_ibus_mirror")
+    if(NOT patched)
+        message(FATAL_ERROR "WAMR in ${WAMR_ROOT_DIR} doesn't have wamr/patches/runtime/. Run ci/fetch-wamr.sh.")
     endif()
     string(REPLACE "." "," version "${version}")
     target_compile_definitions(${COMPONENT_LIB} INTERFACE "AF_WAMR_VERSION=${version}")

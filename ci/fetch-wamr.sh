@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Check out WAMR at the commit in wamr/commit, tagged WAMR-<wamr/version>,
-# into build/wamr/. components/wamr builds the firmware's WAMR from there.
+# into build/wamr/ and apply wamr/patches/runtime/*.patch. components/wamr
+# builds the firmware's WAMR from there.
 #
 # Usage: ci/fetch-wamr.sh
 #   WAMR_SRC  a clone of WAMR containing the tag (default: WAMR's GitHub
@@ -28,4 +29,9 @@ if [ "$(git -C "${dir}" rev-parse HEAD 2>/dev/null)" != "${COMMIT}" ]; then
         exit 1
     fi
 fi
+for patch in "${ROOT}"/wamr/patches/runtime/*.patch; do
+    if ! git -C "${dir}" apply --reverse --check "${patch}" 2>/dev/null; then
+        git -C "${dir}" apply "${patch}"
+    fi
+done
 echo "${dir}"
