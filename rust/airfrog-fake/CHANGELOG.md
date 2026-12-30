@@ -4,6 +4,7 @@
 
 - Adds the factory app's version and commit and the bootloader's commit to `Device`.
 - Supports lengths in AWP list entries.
+- Adds the state of a newly installed extension to `Device`.
 
 ## [0.1.0] - 2026-12-09
 

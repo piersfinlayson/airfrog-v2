@@ -36,6 +36,11 @@ const MAX_TOTAL: u64 = 4 * 1024 * 1024;
 /// The extension image of an extension without a module.
 const NO_MODULE: (u16, &str) = (0, "0.0.0");
 
+/// How long an install waits for Airfrog to start the module, and between its
+/// reads.
+const START_TIMEOUT: Duration = Duration::from_secs(10);
+const START_POLL: Duration = Duration::from_millis(100);
+
 /// The model and WAMR version that choose an extension image.
 struct Info {
     model: u16,
@@ -291,7 +296,7 @@ pub(crate) async fn cmd_install(
         let existing = list.iter().any(|x| x.ext.name == metadata.name);
         progress(ctx, existing, &metadata);
         install(&s, &list, &image, ui.as_deref(), &metadata.name, false).await?;
-        done(ctx, existing, &metadata);
+        done(ctx, &s, existing, &metadata).await;
         return Ok(());
     }
     let name = args.extension.as_deref().unwrap_or_default();
@@ -329,7 +334,7 @@ async fn from_repository(
         .and_then(|h| serde_json::from_slice::<serde_json::Value>(&h.3).ok())
         .and_then(|v| v.get("ui").and_then(|u| u.as_str()).map(str::to_string));
     install(s, list, &data, ui.as_deref(), &metadata.name, local).await?;
-    done(ctx, existing, metadata);
+    done(ctx, s, existing, metadata).await;
     Ok(())
 }
 
@@ -341,7 +346,51 @@ fn progress(ctx: &mut Context<'_>, existing: bool, m: &Metadata) {
     });
 }
 
-fn done(ctx: &mut Context<'_>, existing: bool, m: &Metadata) {
+/// The warning for the installed extension `name` where its module doesn't
+/// have the memory to run, as the Airfrog UI displays it.  `None` otherwise,
+/// and where the extensions can't be read, as the install has succeeded.
+async fn no_memory(s: &Session, m: &Metadata) -> Option<String> {
+    let end = tokio::time::Instant::now() + START_TIMEOUT;
+    let reason = loop {
+        let list = s.airfrog.extensions().await.ok()?;
+        let ext = list.into_iter().find(|x| x.name == m.name)?;
+        let pending = ext.wasm_state == WasmState::NotStarted && ext.wasm_reason == 0;
+        if !pending || tokio::time::Instant::now() >= end {
+            if ext.wasm_state == WasmState::Running {
+                return None;
+            }
+            break ext.wasm_reason;
+        }
+        tokio::time::sleep(START_POLL).await;
+    };
+    if reason != schema::WASM_REASON_NOT_ENOUGH_MEMORY {
+        return None;
+    }
+    let warning =
+        text::extension::not_enough_memory(&m.display_name, &text::inspect::version(&m.version));
+    let running: Vec<String> = installed(s)
+        .await
+        .ok()?
+        .into_iter()
+        .filter(|x| x.ext.name != m.name && x.ext.wasm_state == WasmState::Running)
+        .map(|x| x.metadata.map_or(x.ext.name, |m| m.display_name))
+        .collect();
+    let others = match running.split_last() {
+        None => return Some(warning),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => text::extension::or(&joined(rest), last),
+    };
+    Some(format!(
+        "{warning} {}",
+        text::extension::remove_then_restart(&others)
+    ))
+}
+
+async fn done(ctx: &mut Context<'_>, s: &Session, existing: bool, m: &Metadata) {
+    if let Some(warning) = no_memory(s, m).await {
+        ctx.console.line(&warning);
+        return;
+    }
     let line = if existing {
         text::extension::updated(&m.name, &m.version)
     } else {

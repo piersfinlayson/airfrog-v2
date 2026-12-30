@@ -74,6 +74,9 @@ pub const TARGET_MCUS: &[(&str, u16, &[u16])] = &[
 pub const RUNNING: &str = "Running";
 pub const STOPPED: &str = "Stopped";
 
+/// GET_EXTENSIONS's reason for a module without the memory to run.
+pub const WASM_REASON_NOT_ENOUGH_MEMORY: u16 = 3;
+
 /// Target firmware: its name in extension metadata, TARGET's firmware ID and
 /// the name displayed.
 pub const FIRMWARE: &[(&str, u32, &str)] = &[
@@ -585,6 +588,15 @@ pub mod text {
         }
         pub fn updated(name: &str, version: &str) -> String {
             format!("Updated extension: {name} {version}")
+        }
+        pub fn not_enough_memory(name: &str, version: &str) -> String {
+            format!("{name} {version} is installed, but not enough memory to run it.")
+        }
+        pub fn remove_then_restart(extensions: &str) -> String {
+            format!("Remove {extensions}, then restart Airfrog.")
+        }
+        pub fn or(first: &str, last: &str) -> String {
+            format!("{first} or {last}")
         }
         pub fn removed(name: &str) -> String {
             format!("Removed extension: {name}")

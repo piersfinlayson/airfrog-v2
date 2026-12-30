@@ -670,3 +670,110 @@ async fn list_of_unsigned_extensions_only_doesnt_read_the_repository() {
         )]
     );
 }
+
+/// A module without the memory to run, which Airfrog reports after responses
+/// with it not started yet.
+fn no_memory(extensions: Vec<FakeExtension>) -> Config {
+    let mut cfg = with(extensions);
+    cfg.device.ext_start = (
+        airfrog_fake::awp::WasmState::NOT_STARTED.0,
+        airfrog_fake::awp::WasmReason::NOT_ENOUGH_MEMORY.0,
+    );
+    cfg.device.ext_start_reads = 2;
+    cfg
+}
+
+/// An installed extension whose display name is `name` capitalised.
+fn named(name: &str, state: airfrog_fake::awp::WasmState) -> FakeExtension {
+    let mut m = metadata(name, "1.0.0", &[], None);
+    m["display_name"] = format!("{}{}", name[..1].to_uppercase(), &name[1..]).into();
+    let mut ext = FakeExtension::new(name, &m.to_string());
+    ext.wasm_state = state.0;
+    ext
+}
+
+#[tokio::test]
+async fn install_warns_where_there_isnt_the_memory_to_run_the_module() {
+    use airfrog_fake::awp::WasmState;
+    let web = Web::start();
+    repository(&web, &[("hello", &["1.0.0"], false, &[])]);
+    let first = "hello v1.0.0 is installed, but not enough memory to run it.";
+    let running = ["rgb", "watchdog", "clock"];
+    let removals = [
+        "",
+        " Remove Rgb, then restart Airfrog.",
+        " Remove Rgb or Watchdog, then restart Airfrog.",
+        " Remove Rgb, Watchdog or Clock, then restart Airfrog.",
+    ];
+    for (count, removal) in removals.iter().enumerate() {
+        // Neither of these uses memory on Airfrog.
+        let mut others = vec![
+            named("notes", WasmState::NO_MODULE),
+            named("logger", WasmState::STOPPED),
+        ];
+        others.extend(
+            running[..count]
+                .iter()
+                .map(|n| named(n, WasmState::RUNNING)),
+        );
+        let r = run_with(
+            "extension install --extension hello",
+            no_memory(others),
+            TestConsole::default(),
+            web.source(),
+        )
+        .await;
+        r.ok();
+        assert_eq!(
+            r.lines,
+            [
+                text::extension::installing("hello", "1.0.0"),
+                format!("{first}{removal}"),
+            ]
+        );
+    }
+}
+
+#[tokio::test]
+async fn update_warns_where_there_isnt_the_memory_to_run_the_module() {
+    use airfrog_fake::awp::WasmState;
+    let web = Web::start();
+    repository(&web, &[("hello", &["1.1.0"], false, &[])]);
+    let r = run_with(
+        "extension update --extension hello",
+        no_memory(vec![
+            named("hello", WasmState::RUNNING),
+            named("rgb", WasmState::RUNNING),
+        ]),
+        TestConsole::default(),
+        web.source(),
+    )
+    .await;
+    r.ok();
+    assert_eq!(
+        r.lines,
+        [
+            text::extension::updating("hello", "1.1.0"),
+            "hello v1.1.0 is installed, but not enough memory to run it. \
+             Remove Rgb, then restart Airfrog."
+                .to_string(),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn install_doesnt_warn_for_an_extension_without_a_module() {
+    let web = Web::start();
+    repository(&web, &[("hello", &["1.0.0"], false, &[])]);
+    let mut cfg = with(vec![installed("rgb", "1.0.0")]);
+    cfg.device.ext_start = (airfrog_fake::awp::WasmState::NO_MODULE.0, 0);
+    let r = run_with(
+        "extension install --extension hello --verbose",
+        cfg,
+        TestConsole::default(),
+        web.source(),
+    )
+    .await;
+    r.ok();
+    assert_eq!(r.lines[1], text::extension::installed("hello", "1.0.0"));
+}

@@ -118,6 +118,14 @@ pub struct Device {
     pub scan_polls: usize,
 
     pub extensions: Vec<FakeExtension>,
+    /// The `wasm_state` and `wasm_reason` of the extension EXT_FINISH
+    /// installs.
+    pub ext_start: (u16, u16),
+    /// GET_EXTENSIONS responses that report it not started, with no reason,
+    /// before `ext_start`.
+    pub ext_start_reads: usize,
+    /// The extension installed and how many such responses are left.
+    pub ext_starting: Option<(String, usize)>,
     /// The last firmware image OTA_FINISH accepted.
     pub ota_image: Option<Vec<u8>>,
     /// Whether the running firmware waits for OTA_CONFIRM.
@@ -248,6 +256,9 @@ impl Default for Device {
             networks: Some(Vec::new()),
             scan_polls: 1,
             extensions: Vec::new(),
+            ext_start: (awp::WasmState::RUNNING.0, 0),
+            ext_start_reads: 0,
+            ext_starting: None,
             ota_image: None,
             ota_pending: false,
             ota_version: None,
@@ -918,11 +929,23 @@ impl Device {
                     let mut header = awp::EXT_IMAGE_MAGIC.as_bytes().to_vec();
                     header.resize(awp::EXT_IMAGE_HEAD, 0);
                     text(&mut header, &e.name);
+                    let starting = self
+                        .ext_starting
+                        .as_ref()
+                        .is_some_and(|(name, left)| *name == e.name && *left > 0);
+                    let (state, reason) = if starting {
+                        (awp::WasmState::NOT_STARTED.0, 0)
+                    } else {
+                        (e.wasm_state, e.wasm_reason)
+                    };
                     let mut entry = e.flags.to_le_bytes().to_vec();
-                    entry.extend_from_slice(&e.wasm_state.to_le_bytes());
-                    entry.extend_from_slice(&e.wasm_reason.to_le_bytes());
+                    entry.extend_from_slice(&state.to_le_bytes());
+                    entry.extend_from_slice(&reason.to_le_bytes());
                     sized(&mut entry, &header);
                     sized(&mut out, &entry);
+                }
+                if let Some((_, left)) = &mut self.ext_starting {
+                    *left = left.saturating_sub(1);
                 }
                 done(out)
             }
@@ -982,13 +1005,15 @@ impl Device {
                     None => awp::ExtensionFlag::UNSIGNED.0,
                 };
                 let flags = upload.flags | unsigned;
+                let (wasm_state, wasm_reason) = self.ext_start;
+                let installed = name.clone();
                 let full = self.extensions.len() >= awp::EXTENSIONS_MAX;
                 match self.extensions.iter_mut().find(|e| e.name == name) {
                     Some(e) => {
                         e.flags = (e.flags & !awp::ExtensionFlag::UNSIGNED.0) | unsigned;
                         e.metadata = metadata;
-                        e.wasm_state = awp::WasmState::RUNNING.0;
-                        e.wasm_reason = 0;
+                        e.wasm_state = wasm_state;
+                        e.wasm_reason = wasm_reason;
                     }
                     None if full => {
                         return fail(ErrorCode::NO_SPACE);
@@ -996,11 +1021,12 @@ impl Device {
                     None => self.extensions.push(FakeExtension {
                         name,
                         flags,
-                        wasm_state: awp::WasmState::RUNNING.0,
-                        wasm_reason: 0,
+                        wasm_state,
+                        wasm_reason,
                         metadata,
                     }),
                 }
+                self.ext_starting = Some((installed, self.ext_start_reads));
                 done(Vec::new())
             }
             Command::EXT_REMOVE => {
