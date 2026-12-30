@@ -1,6 +1,6 @@
 [package]
 name = "airfrog-client"
-version = "0.1.0"
+version = "0.2.0"
 description = "Client for the Airfrog WebSocket Protocol"
 keywords = ["airfrog", "swd", "picoboot", "websocket"]
 categories = ["embedded", "hardware-support"]

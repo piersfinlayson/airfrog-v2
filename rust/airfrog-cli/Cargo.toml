@@ -1,6 +1,6 @@
 [package]
 name = "airfrog-cli"
-version = "0.1.0"
+version = "0.2.0"
 description = "The library that runs the Airfrog CLI's commands"
 keywords = ["airfrog", "swd", "picoboot", "cli"]
 categories = ["embedded", "hardware-support"]
@@ -19,8 +19,8 @@ name = "airfrog_cli"
 recovery = ["dep:onerom-config"]
 
 [dependencies]
-airfrog-client = { version = "0.1.0", path = "../airfrog-client" }
-picoboot-airfrog = { version = "0.1.0", path = "../picoboot-airfrog" }
+airfrog-client = { version = "0.2.0", path = "../airfrog-client" }
+picoboot-airfrog = { version = "0.2.0", path = "../picoboot-airfrog" }
 picoboot = { version = "0.4.0", default-features = false }
 picoboot-nusb = "0.1.0"
 onerom-config = { version = "0.7.2", optional = true }

@@ -1,6 +1,6 @@
 [package]
 name = "picoboot-airfrog"
-version = "0.1.0"
+version = "0.2.0"
 description = "Airfrog transport for picoboot"
 keywords = ["airfrog", "picoboot", "rp2350", "rp2040"]
 categories = ["embedded", "hardware-support"]
@@ -10,7 +10,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-airfrog-client = { version = "0.1.0", path = "../airfrog-client" }
+airfrog-client = { version = "0.2.0", path = "../airfrog-client" }
 log = "0.4.33"
 picoboot = { version = "0.4.0", default-features = false }
 thiserror = "2"

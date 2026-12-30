@@ -54,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "airfrog"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "airfrog-cli",
  "clap",
@@ -65,7 +65,7 @@ dependencies = [
 
 [[package]]
 name = "airfrog-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "airfrog-client",
  "airfrog-fake",
@@ -98,7 +98,7 @@ dependencies = [
 
 [[package]]
 name = "airfrog-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "airfrog-fake",
  "base64 0.22.1",
@@ -138,7 +138,7 @@ version = "0.1.0"
 
 [[package]]
 name = "airfrog-fake"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "airfrog-ext-api",
  "base64 0.22.1",
@@ -1681,7 +1681,7 @@ dependencies = [
 
 [[package]]
 name = "picoboot-airfrog"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "airfrog-client",
  "airfrog-fake",
