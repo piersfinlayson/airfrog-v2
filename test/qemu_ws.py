@@ -34,6 +34,7 @@ QEMU doesn't have WiFi or the recovery button, so the firmware's test routes
 """
 
 import base64
+import errno
 import hashlib
 import hmac
 import os
@@ -168,8 +169,25 @@ def check(cond, what):
         failures += 1
 
 
+# Airfrog doesn't answer a new connection from the port of one it closed in the
+# last 2 minutes, so each connection to PORT has its own source port. These are
+# below Linux's and macOS's ephemeral ports.
+SOURCE_PORTS = iter(range(20000, 32768))
+
+
+def connect(timeout):
+    for port in SOURCE_PORTS:
+        try:
+            return socket.create_connection(("127.0.0.1", PORT), timeout=timeout,
+                                            source_address=("127.0.0.1", port))
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE:
+                raise
+    raise RuntimeError("every source port in SOURCE_PORTS is used")
+
+
 def http(request, timeout=10):
-    s = socket.create_connection(("127.0.0.1", PORT), timeout=timeout)
+    s = connect(timeout)
     s.sendall(request.encode())
     data = b""
     while b"\r\n\r\n" not in data:
