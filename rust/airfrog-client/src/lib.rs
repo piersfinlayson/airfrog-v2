@@ -6,18 +6,28 @@
 //! in [websocket-protocol.md](https://github.com/piersfinlayson/airfrog-v2/blob/main/docs/websocket-protocol.md).
 //!
 //! ```rust,no_run
-//! # use airfrog_client::{Airfrog, AirfrogError, Service};
+//! # use airfrog_client::{Airfrog, AirfrogError, Service, TargetInfo};
 //! # use std::time::Duration;
 //! # #[tokio::main]
 //! # async fn main() -> Result<(), AirfrogError> {
 //! let airfrog = Airfrog::connect("airfrog.local", Some("password")).await?;
-//! airfrog.reset_boot().await?;
-//! let boot_rom = airfrog
-//!     .wait_for_target(Duration::from_secs(5), |t| {
-//!         t.offers(Service::PICOBOOT_RP2350_SWD)
-//!     })
-//!     .await?;
-//! # Ok(())
+//! // Held so that no other client takes the target during the reboot.
+//! airfrog.claim(Duration::from_secs(5)).await?;
+//! let result = async {
+//!     airfrog.reset_boot().await?;
+//!     let boot_rom = airfrog
+//!         .wait_for_target(Duration::from_secs(5), |t| {
+//!             t.offers(Service::PICOBOOT_RP2350_SWD)
+//!         })
+//!         .await?;
+//!     program(&airfrog, boot_rom).await
+//! }
+//! .await;
+//! airfrog.release();
+//! # result
+//! # }
+//! # async fn program(_: &Airfrog, _: Option<TargetInfo>) -> Result<(), AirfrogError> {
+//! #     Ok(())
 //! # }
 //! ```
 
