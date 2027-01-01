@@ -221,8 +221,10 @@ impl Module for Test {
                 }
             }
             b'w' => {
-                let _ = c.notify(b"spinning");
+                // Before the notification, as the client can hold the module off
+                // as soon as it arrives.
                 let start = afx::uptime_ms();
+                let _ = c.notify(b"spinning");
                 let mut last = start;
                 let mut gap = 0;
                 while gap < le32(arg) as u64 {
