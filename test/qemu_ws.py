@@ -691,6 +691,68 @@ def interface_tests():
     qemu_route("/qemu-ap?mode=0")
 
 
+def heap(below):
+    """Fills the heap until no free block has below bytes, or with 0 frees it."""
+    sock, data = http(f"GET /qemu-heap?below={below} HTTP/1.1\r\nHost: {HOST or IP}\r\n\r\n")
+    head, _, body = data.partition(b"\r\n\r\n")
+    length = int(re.search(rb"(?i)\r\ncontent-length: *(\d+)", head).group(1))
+    while len(body) < length:
+        body += sock.recv(64)
+    sock.close()
+    print(f"     heap below {below}: largest {int(body)}")
+    # Under 1700 bytes, QEMU's network card can't receive.
+    assert not below or 1700 <= int(body) < below, "the heap fill missed"
+
+
+def memory_tests():
+    log = SerialLog()
+    other, c = opened(Client()), Client()
+    size = hello(c)["max"]
+    c.recv()
+    start = log.mark()
+    heap(size)
+    # A masked binary frame of the longest request. The mask and the payload are
+    # zeroes, so any of it read as a frame's header isn't masked.
+    c.sock.sendall(struct.pack("!BBH", 0x82, 0xFE, size) + bytes(4 + size))
+    c.answers_close = False
+    code = c.closed_with()
+    check(code == s.CLOSE_INTERNAL_ERROR, f"a request there isn't memory for closes with 1011 ({code})")
+    c.send_frame(0x8, struct.pack(">H", 1011))
+    # Sooner than ping() ends the socket of a closing session.
+    c.sock.settimeout(0.8 * CLOSE_WAIT_MS / 1000)
+    try:
+        rest = c.sock.recv(4096)
+    except OSError as e:
+        rest = e
+    check(rest == b"" and not log.has(b"not properly masked", 1, start),
+          "the request is read and discarded, and the close handshake completes")
+    c.sock.close()
+    t, _ = other.request(TARGET)
+    check(t == TARGET, "the other session stays open")
+    heap(0)
+
+    # An unmasked frame's header, which ESP-IDF fails to receive.
+    c = opened(Client())
+    begun = time.time()
+    c.sock.sendall(b"\x82\x05")
+    c.sock.settimeout(5)
+    try:
+        while c.sock.recv(4096):
+            pass
+        ended = time.time() - begun
+    except ConnectionError:
+        ended = time.time() - begun
+    except socket.timeout:
+        ended = None
+    # Sooner than ping() ends the socket of a closing session.
+    check(ended is not None and ended < 0.8 * CLOSE_WAIT_MS / 1000,
+          "a receive error closes the socket at once "
+          f"({'not closed' if ended is None else f'{ended:.2f} s'})")
+    c.sock.close()
+    other.sock.close()
+    log.close()
+
+
 def extension_tests():
     v1, meta1 = package("qemu-test-1.0.0")
     v2, meta2 = package("qemu-test-1.0.1")
@@ -2292,7 +2354,7 @@ def hello(c):
 
 
 def qemu_route(path):
-    """Requests a firmware test route, /qemu-ap or /qemu-button."""
+    """Requests a firmware test route, for example /qemu-ap."""
     return status_of(f"GET {path} HTTP/1.1\r\nHost: {HOST or IP}\r\n\r\n") == 200
 
 
@@ -2560,6 +2622,10 @@ def main():
     check(re.fullmatch("airfrog-[0-9a-f]{4}", HOST) is not None,
           f"the default hostname is airfrog- and 4 hex digits ({HOST})")
     first = first_rgb()
+
+    # First, while no session is open and no extension is installed, so the
+    # memory is free for heap() to fill.
+    memory_tests()
 
     # Host and Origin
     check(status_of(f"GET / HTTP/1.1\r\nHost: {HOST}.local:80\r\n\r\n") == 200, f"Host {HOST}.local:80")

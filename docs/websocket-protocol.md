@@ -1540,6 +1540,7 @@ to 4999 are AWP's own. Codes below 4000 are WebSocket's.
 | Code | Name | When |
 |---|---|---|
 | 1001 | Going away (WebSocket's) | No message or pong from the client for 15 s, or Airfrog restarting after OTA_FINISH or RESTART |
+| 1011 | Internal error (WebSocket's) | Airfrog doesn't have enough free memory to receive the client's message |
 | 4000 | Protocol error | A message this document doesn't allow. For example: a text message, an unknown type, a wrong length, a second request before the response, or a request before login other than LOGIN and those [Interfaces](#interfaces) allows |
 | 4001 | Bad counter or hmac | A counter that isn't one more than the last in its direction, or an hmac that doesn't match. Sent by either side |
 | 4002 | Login failed | Wrong proof in LOGIN |

@@ -28,6 +28,7 @@
 #include "esp_app_desc.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_ota_ops.h"
@@ -1541,11 +1542,15 @@ static esp_err_t ws_frame(httpd_req_t *req) {
     if (!s) {
         return ESP_OK;
     }
-    // ESP_FAIL would make ESP-IDF close the socket at once as well as queue
-    // its close.
+    // After a receive error the next frame's start is unknown, so ESP_FAIL
+    // makes ESP-IDF close the socket. ESP-IDF closes it itself after a close
+    // frame.
     if (httpd_ws_recv_frame(req, &f, 0) != ESP_OK) {
-        mark_closing(s);
-        return ESP_OK;
+        if (f.type == HTTPD_WS_TYPE_CLOSE) {
+            mark_closing(s);
+            return ESP_OK;
+        }
+        return ESP_FAIL;
     }
     s->last_rx_ms = now_ms();
     if (f.type == HTTPD_WS_TYPE_PING || f.type == HTTPD_WS_TYPE_PONG ||
@@ -1554,10 +1559,15 @@ static esp_err_t ws_frame(httpd_req_t *req) {
     }
     // Unread payload bytes would be read as the next frame, and turn a close
     // into a TCP reset that loses the close frame. So the payload is read
-    // first, also while the session closes. A payload over AF_MAX_REQUEST is
-    // read in parts and discarded.
-    if (f.len > AF_MAX_REQUEST) {
-        close_session(s, AF_CLOSE_PROTOCOL_ERROR);
+    // first, also while the session closes. A payload over AF_MAX_REQUEST, or
+    // one there isn't memory for, is read in parts and discarded.
+    uint8_t *buf = NULL;
+    if (f.len <= AF_MAX_REQUEST) {
+        buf = malloc(f.len ? f.len : 1);
+    }
+    if (!buf) {
+        close_session(s, f.len > AF_MAX_REQUEST ? AF_CLOSE_PROTOCOL_ERROR
+                                                : AF_CLOSE_INTERNAL_ERROR);
         uint8_t part[256];
         f.payload = part;
         for (size_t n = f.len; n > 0;) {
@@ -1567,11 +1577,6 @@ static esp_err_t ws_frame(httpd_req_t *req) {
             }
             n -= len;
         }
-        return ESP_OK;
-    }
-    uint8_t *buf = malloc(f.len ? f.len : 1);
-    if (!buf) {
-        close_session(s, AF_CLOSE_GOING_AWAY);
         return ESP_OK;
     }
     f.payload = buf;
@@ -1742,6 +1747,67 @@ static esp_err_t busy_get(httpd_req_t *req) {
 #endif
 
 #if CONFIG_AIRFROG_QEMU_ETHERNET
+// test/qemu_ws.py: /qemu-heap?below=N allocates memory until no free block has
+// N bytes, leaving up to HEAP_HOLES blocks just under N for the network. N 0
+// frees it. The response is the size of the largest free block WiFi can use.
+#define HEAP_HOLES 6
+
+// Each block starts with the address of the one allocated before it.
+static void *heap_held;
+
+static void heap_hold(void **block) {
+    if (block) {
+        *block = heap_held;
+        heap_held = block;
+    }
+}
+
+static void heap_fill(size_t below) {
+    size_t largest;
+    while ((largest = heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT)) >=
+           below) {
+        // Leaves a block just under below.
+        void **block = malloc(largest - below + 256);
+        if (!block) {
+            break;
+        }
+        heap_hold(block);
+    }
+}
+
+static esp_err_t qemu_heap_get(httpd_req_t *req) {
+    char query[16] = "";
+    char value[8] = "";
+    httpd_req_get_url_query_str(req, query, sizeof(query));
+    httpd_query_key_value(query, "below", value, sizeof(value));
+    size_t below = (size_t)atoi(value);
+    while (heap_held) {
+        void *next = *(void **)heap_held;
+        free(heap_held);
+        heap_held = next;
+    }
+    if (below) {
+        void *holes[HEAP_HOLES];
+        for (int i = 0; i < HEAP_HOLES; i++) {
+            holes[i] = malloc(below - 256);
+            // Keeps the holes apart, as freed blocks next to each other make
+            // one block.
+            heap_hold(malloc(below - 256));
+        }
+        heap_fill(below);
+        for (int i = 0; i < HEAP_HOLES; i++) {
+            free(holes[i]);
+        }
+        // Any holes that did make one block.
+        heap_fill(below);
+    }
+    char out[12];
+    int n = snprintf(out, sizeof(out), "%u",
+                     (unsigned)heap_caps_get_largest_free_block(
+                         MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
+    return httpd_resp_send(req, out, n);
+}
+
 // test/qemu_ws.py's test routes. /qemu-ap and /qemu-button stand in for the
 // access point and the recovery button, which QEMU doesn't have:
 // - /qemu-ap?session=1: the next WebSocket session counts as over the access
@@ -1815,6 +1881,7 @@ static const web_route_t routes[] = {
     {"/qemu-ap", HTTP_GET, qemu_ap_get},
     {"/qemu-button", HTTP_GET, qemu_button_get},
     {"/qemu-leds", HTTP_GET, qemu_leds_get},
+    {"/qemu-heap", HTTP_GET, qemu_heap_get},
 #endif
 };
 

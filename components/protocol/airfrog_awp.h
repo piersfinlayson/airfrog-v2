@@ -142,6 +142,9 @@ typedef enum af_err {
 typedef enum af_close {
     // WebSocket's going away, when Airfrog restarts or a client is silent.
     AF_CLOSE_GOING_AWAY = 1001,
+    // WebSocket's internal error, when Airfrog has no memory for a client's
+    // message.
+    AF_CLOSE_INTERNAL_ERROR = 1011,
     AF_CLOSE_PROTOCOL_ERROR = 4000,
     AF_CLOSE_BAD_COUNTER_OR_HMAC = 4001,
     AF_CLOSE_LOGIN_FAILED = 4002,
