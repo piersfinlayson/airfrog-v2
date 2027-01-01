@@ -3026,6 +3026,19 @@ def main():
     full = [opened(Client()) for _ in range(16)]
     r = Client()
     check(r.status == 101 and r.closed_with() == 4004, "a 17th client is closed with 4004")
+    # Another, which requests a page on its connection first and sends a TARGET
+    # with its upgrade.
+    sock, _ = http(f"GET /favicon.png HTTP/1.1\r\nHost: {HOST}\r\n\r\n")
+    sock.sendall((f"GET /api/ws HTTP/1.1\r\nHost: {HOST}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                  f"Sec-WebSocket-Key: {base64.b64encode(bytes(16)).decode()}\r\nSec-WebSocket-Version: 13\r\n"
+                  f"Sec-WebSocket-Protocol: airfrog-v1\r\n\r\n").encode()
+                 + struct.pack("<BB4xH6xQ32x", 0x82, 0x80 | 48, TARGET, 1))
+    data = b""
+    while chunk := sock.recv(4096):
+        data += chunk
+    sock.close()
+    check(data.endswith(struct.pack(">BBH", 0x88, 2, 4004)),
+          "a client refused after a page request on its connection is closed with 4004")
     t, p = full[0].request(TARGET)
     check(t == TARGET, "the open sessions stay open")
     full[15].sock.close()

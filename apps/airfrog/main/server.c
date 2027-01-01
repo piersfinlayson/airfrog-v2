@@ -1536,9 +1536,10 @@ static esp_err_t control_frame(session_t *s, httpd_req_t *req,
 }
 
 static esp_err_t ws_frame(httpd_req_t *req) {
-    session_t *s = req->sess_ctx;
     httpd_ws_frame_t f = {0};
-    // A connection refuse() has ended.
+    // NULL on a connection refuse() has ended, whose context can be web.c's,
+    // from an earlier page request.
+    session_t *s = req->free_ctx == session_free ? req->sess_ctx : NULL;
     if (!s) {
         return ESP_OK;
     }
