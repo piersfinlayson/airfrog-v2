@@ -926,9 +926,10 @@ def stall_tests():
     sock = connect(20)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
     start = log.mark()
-    sock.sendall(f"GET /qemu-download?bytes=2000000 HTTP/1.1\r\nHost: {HOST or IP}\r\n\r\n".encode())
-    # The host's buffers can make room and fill again before it stalls. QEMU's
-    # network then answers without acknowledging more.
+    # More than the host's buffers hold, 2.6 MB on Linux. They can make room and
+    # fill again before it stalls. QEMU's network then answers without
+    # acknowledging more.
+    sock.sendall(f"GET /qemu-download?bytes=20000000 HTTP/1.1\r\nHost: {HOST or IP}\r\n\r\n".encode())
     check(log.has(ENDED, 45, start),
           "with memory very low the connection of a client that stops reading is ended")
     sock.close()
