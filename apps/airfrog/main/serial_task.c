@@ -19,7 +19,12 @@
 
 #define SERIAL_UART CONFIG_ESP_CONSOLE_UART_NUM
 #define RX_BUFFER 2048
+// The Mini is short of RAM.
+#if defined(AF_MODEL_MINI)
+#define STACK 2560
+#else
 #define STACK 4096
+#endif
 
 static const char *TAG = "serial";
 

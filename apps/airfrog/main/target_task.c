@@ -33,6 +33,13 @@
 // few more places.
 #define QUEUE_LEN (AF_MAX_SESSIONS + AF_EXTENSIONS_MAX + 4)
 
+// The Mini is short of RAM.
+#if defined(AF_MODEL_MINI)
+#define STACK 3072
+#else
+#define STACK 6144
+#endif
+
 static const char *TAG = "target";
 
 typedef enum msg_kind {
@@ -366,7 +373,7 @@ esp_err_t target_start(const af_settings_t *settings, target_done_t done,
     if (!queue) {
         return ESP_ERR_NO_MEM;
     }
-    if (xTaskCreate(target_task, "target", 6144, NULL, 6, NULL) != pdPASS) {
+    if (xTaskCreate(target_task, "target", STACK, NULL, 6, NULL) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;

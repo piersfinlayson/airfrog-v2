@@ -21,6 +21,13 @@
 // browser to close.
 #define CLOSE_AFTER_MS 1000
 
+// The Mini is short of RAM.
+#if defined(AF_MODEL_MINI)
+#define STACK 5120
+#else
+#define STACK 8192
+#endif
+
 static const char *TAG = "web";
 
 extern const char logo_start[] asm("_binary_logo_png_start");
@@ -154,7 +161,7 @@ esp_err_t web_start(const web_config_t *cfg, httpd_handle_t *server) {
     guard = cfg->guard;
     httpd_config_t hcfg = HTTPD_DEFAULT_CONFIG();
     hcfg.core_id = 0;
-    hcfg.stack_size = 8192;
+    hcfg.stack_size = STACK;
     hcfg.max_uri_handlers =
         BUILTIN_ROUTES + cfg->route_count + cfg->extra_handlers;
     if (cfg->max_open_sockets) {
