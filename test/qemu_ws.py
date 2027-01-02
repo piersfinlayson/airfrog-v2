@@ -776,6 +776,247 @@ def memory_tests():
     c.sock.close()
 
 
+LOW_MEMORY = c_values(os.path.join(V2, "apps", "airfrog", "main", "low_memory.c"),
+                      r"LOW_BYTES|VERY_LOW_BYTES|STALL_MS")
+# qemu_drop_t.
+DROP_NONE, DROP_ALL, DROP_ACKS, DROP_SLOW = 0, 1, 2, 3
+LOW = (LOW_MEMORY["LOW_BYTES"] + LOW_MEMORY["VERY_LOW_BYTES"]) // 2
+VERY_LOW = LOW_MEMORY["VERY_LOW_BYTES"] // 2
+# The firmware's log when it ends stalled connections, and when it frees what
+# lwIP keeps of closed ones.
+ENDED = b"stalled connections"
+FREED = b"closed connections"
+
+
+def free_ram(size):
+    """Has the firmware act on size bytes of free RAM, or with 0 on the real
+    figure."""
+    assert qemu_route(f"/qemu-free?bytes={size}")
+
+
+def drop(sock, mode):
+    """Drops what the firmware receives from sock, which can be a list of
+    sockets, or with sock None ends every drop."""
+    socks = sock if isinstance(sock, list) else [sock]
+    ports = ",".join(str(s.getsockname()[1] if s else 0) for s in socks)
+    assert qemu_route(f"/qemu-drop?port={ports}&mode={mode}")
+
+
+def answers(c):
+    """Whether c's session is open."""
+    try:
+        return c.request(TARGET)[0] == TARGET
+    except (Closed, OSError):
+        return False
+
+
+def download(sock, length):
+    """Requests length bytes, and returns whether the whole response arrives."""
+    sock.sendall(f"GET /qemu-download?bytes={length} HTTP/1.1\r\nHost: {HOST or IP}\r\n\r\n".encode())
+    data = b""
+    try:
+        while not data.endswith(b"\r\n0\r\n\r\n"):
+            chunk = sock.recv(65536)
+            if not chunk:
+                return False
+            data += chunk
+    except OSError:
+        return False
+    return len(data) > length
+
+
+def response(path):
+    """The status and Content-Length of the response for path, or None."""
+    try:
+        sock, data = http(f"GET {path} HTTP/1.1\r\nHost: {HOST or IP}\r\n\r\n", 5)
+    except OSError:
+        return None
+    head, _, body = data.partition(b"\r\n\r\n")
+    match = re.match(rb"(?is)HTTP/1\.1 (\d+).*?\r\ncontent-length: *(\d+)", head)
+    if not match:
+        sock.close()
+        return None
+    status, length = int(match.group(1)), int(match.group(2))
+    # Read whole, so the server has finished sending before the next request.
+    got = len(body)
+    try:
+        while got < length and (chunk := sock.recv(65536)):
+            got += len(chunk)
+    except OSError:
+        pass
+    sock.close()
+    return (status, length) if got >= length else None
+
+
+def refusal_tests():
+    log = SerialLog()
+    paths = ["/", "/setup.js", "/logo.png", "/favicon.png", "/nothing", "/api/nothing"]
+    usual = [response(p) for p in paths]
+    kept = opened(Client())
+    # 30 KB of free memory in small blocks isn't low memory.
+    heap(4096)
+    n = Client()
+    check(hello(n)["rev"] == 1, "with free memory in small blocks a new WebSocket opens")
+    n.sock.close()
+    heap(0)
+
+    free_ram(LOW)
+    start = log.mark()
+    got = [response(p) for p in paths]
+    check(None not in usual and got == usual, f"with memory low HTTP requests are answered as usual ({got})")
+    r = Client()
+    # An answer could arrive after Airfrog has closed the socket, which then
+    # ends with a TCP reset.
+    r.answers_close = False
+    code = r.closed_with(timeout=5)
+    check(r.status == 101 and code == 4004, f"with memory low a new WebSocket is closed with 4004 ({code})")
+    check(answers(kept), "the open session stays open")
+    # Airfrog closed this connection first, so it is the one that keeps it.
+    r.sock.close()
+    check(log.has(FREED, 3, start), "with memory low a closed connection is freed")
+
+    free_ram(VERY_LOW)
+    for p in paths:
+        got = response(p)
+        check(got == (503, 0), f"with memory very low {p} gets 503 without a body ({got})")
+    r = Client()
+    code = r.closed_with(timeout=5)
+    check(r.status == 101 and code == 4004, f"with memory very low a new WebSocket is closed with 4004 ({code})")
+    free_ram(0)
+    check(response("/") == usual[0], "with memory free again the home page is served")
+    n = Client()
+    check(hello(n)["rev"] == 1, "with memory free again a new WebSocket opens")
+    n.sock.close()
+    kept.sock.close()
+    log.close()
+
+
+def stall_tests():
+    log = SerialLog()
+    stall = LOW_MEMORY["STALL_MS"] / 1000
+
+    # A response that has data outstanding for longer than STALL_MS, with more
+    # of it acknowledged all the time. One acknowledgement a second is at most
+    # 5760 bytes a second.
+    length = int(2 * stall * 5760)
+    free_ram(VERY_LOW)
+    start = log.mark()
+    sock = connect(20)
+    drop(sock, DROP_SLOW)
+    begun = time.time()
+    whole = download(sock, length)
+    took = time.time() - begun
+    check(whole and took > 1.5 * stall and not log.has(ENDED, 1, start),
+          f"with memory very low a slow response isn't ended ({'whole' if whole else 'cut off'} "
+          f"after {took:.0f} s)")
+    drop(None, DROP_NONE)
+    sock.close()
+
+    # A response that stalls.
+    sock = connect(20)
+    start = log.mark()
+    drop(sock, DROP_ACKS)
+    sock.sendall(f"GET /qemu-download?bytes={length} HTTP/1.1\r\nHost: {HOST or IP}\r\n\r\n".encode())
+    check(log.has(ENDED, stall + 6, start),
+          "with memory very low a stalled HTTP response is ended")
+    drop(None, DROP_NONE)
+    sock.close()
+
+    # A client that stops reading, whose network still answers.
+    sock = connect(20)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    start = log.mark()
+    sock.sendall(f"GET /qemu-download?bytes=2000000 HTTP/1.1\r\nHost: {HOST or IP}\r\n\r\n".encode())
+    # The host's buffers can make room and fill again before it stalls. QEMU's
+    # network then answers without acknowledging more.
+    check(log.has(ENDED, 45, start),
+          "with memory very low the connection of a client that stops reading is ended")
+    sock.close()
+    free_ram(0)
+
+    # A client on a bad link: for longer than STALL_MS, its acknowledgements
+    # are lost more often than not.
+    slow = opened(Client())
+    free_ram(VERY_LOW)
+    start = log.mark()
+    begun = time.time()
+    while time.time() - begun < 2 * stall and not log.has(ENDED, 0.3, start):
+        drop(slow.sock, DROP_ACKS)
+        slow.send(TARGET)
+        time.sleep(3.5)
+        drop(slow.sock, DROP_NONE)
+        time.sleep(2)
+        if not log.has(ENDED, 0.3, start):
+            slow.recv()
+    check(not log.has(ENDED, 1, start) and answers(slow),
+          "with memory very low a session on a slow link isn't ended")
+
+    # A client that stops acknowledging, with memory low and then very low.
+    slow.sock.close()
+    free_ram(0)
+    stalled, other = opened(Client()), opened(Client())
+    free_ram(LOW)
+    start = log.mark()
+    drop(stalled.sock, DROP_ACKS)
+    stalled.send(TARGET)
+    check(not log.has(ENDED, stall + 2, start), "with memory low a stalled session isn't ended")
+    free_ram(VERY_LOW)
+    check(log.has(ENDED, 2, start), "with memory very low a stalled session is ended at once")
+    check(answers(other), "the other session stays open")
+    drop(None, DROP_NONE)
+    stalled.sock.close()
+    other.sock.close()
+
+    # A closed session's connection, with the close frame unacknowledged.
+    free_ram(0)
+    closed = opened(Client())
+    free_ram(VERY_LOW)
+    start = log.mark()
+    drop(closed.sock, DROP_ACKS)
+    closed.send_frame(0x8, struct.pack(">H", 1000))
+    check(log.has(ENDED, stall + 4, start), "a closed session's stalled connection is ended")
+    drop(None, DROP_NONE)
+    closed.sock.close()
+
+    # Every session's client goes at once, as when a load ends.
+    free_ram(0)
+    # An earlier session fills its place until ping() closes it.
+    time.sleep(2.5)
+    clients = [opened(Client()) for _ in range(16)]
+    start = log.mark()
+    # Each client goes with a response it hasn't acknowledged.
+    # One request each, as 16 requests take long enough for the first to stall.
+    socks = [c.sock for c in clients]
+    drop(socks, DROP_ACKS)
+    for c in clients:
+        c.send(TARGET)
+    time.sleep(0.5)
+    begun = time.time()
+    drop(socks, DROP_ALL)
+    free_ram(VERY_LOW)
+    log.has(ENDED, stall + 4, start)
+    free_ram(0)
+    # The server's task closes the ended sessions after the log line.
+    accepted = False
+    while not accepted and time.time() - begun < stall + 3:
+        time.sleep(0.5)
+        n = Client()
+        try:
+            accepted = n.status == 101 and n.frame()[0] == 0x2
+        except (Closed, OSError):
+            pass
+        n.sock.close()
+    took = time.time() - begun
+    # A client accepted sooner than this found a free session.
+    check(accepted and took > stall / 2,
+          "a new client connects within seconds of 16 others going "
+          f"({f'{took:.1f} s' if accepted else 'refused'})")
+    drop(None, DROP_NONE)
+    for c in clients:
+        c.sock.close()
+    log.close()
+
+
 def extension_tests():
     v1, meta1 = package("qemu-test-1.0.0")
     v2, meta2 = package("qemu-test-1.0.1")
@@ -2649,6 +2890,8 @@ def main():
     # First, while no session is open and no extension is installed, so the
     # memory is free for heap() to fill.
     memory_tests()
+    refusal_tests()
+    stall_tests()
 
     # Host and Origin
     check(status_of(f"GET / HTTP/1.1\r\nHost: {HOST}.local:80\r\n\r\n") == 200, f"Host {HOST}.local:80")

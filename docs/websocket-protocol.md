@@ -1535,8 +1535,10 @@ own ID:
 
 ## Close codes
 
-When Airfrog closes a connection, the close code contains the reason. Codes 4000
-to 4999 are AWP's own. Codes below 4000 are WebSocket's.
+When Airfrog closes a connection, the close code contains the reason. When
+Airfrog is very low on memory, it ends the connections of clients that have
+stopped receiving, without a close code. Codes 4000 to 4999 are AWP's own. Codes
+below 4000 are WebSocket's.
 
 | Code | Name | When |
 |---|---|---|
@@ -1546,7 +1548,7 @@ to 4999 are AWP's own. Codes below 4000 are WebSocket's.
 | 4001 | Bad counter or hmac | A counter that isn't one more than the last in its direction, or an hmac that doesn't match. Sent by either side |
 | 4002 | Login failed | Wrong proof in LOGIN |
 | 4003 | Password changed | After SET_PASSWORD, on every connection |
-| 4004 | Too many connections | Every connection is in use when a client connects. Airfrog completes the upgrade, then closes the new connection. The connections already open stay open |
+| 4004 | Too many connections | Every connection is in use, or Airfrog doesn't have enough free memory for another, when a client connects. Airfrog completes the upgrade, then closes the new connection. The connections already open stay open |
 | 4005 | Login timeout | A password is set and LOGIN didn't arrive within 5 s of HELLO |
 | 4006 | Network settings changed | After SET_WIFI_STA or SET_HOSTNAME, on every connection. After SET_WIFI_AP while AP mode is on, on every connection over the access point |
 | 4007 | Too many failed logins | LOGIN while logins are blocked after a failed login. The reason is the seconds until logins are accepted again |

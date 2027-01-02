@@ -5,13 +5,80 @@
 #include "qemu_eth.h"
 
 #include <stdatomic.h>
+#include <stdlib.h>
 
 #include "esp_eth.h"
 #include "esp_eth_mac_openeth.h"
 #include "esp_event.h"
 #include "esp_netif.h"
+#include "esp_timer.h"
 
 static atomic_bool joined;
+
+// Each entry is a port and its mode, port << 8 | mode, or 0.
+#define DROPS 20
+static atomic_uint drops[DROPS];
+// When QEMU_DROP_SLOW last let a segment through, used only by input().
+static int64_t passed_us[DROPS];
+
+void qemu_eth_drop(uint16_t port, qemu_drop_t mode) {
+    int free_entry = -1;
+    for (int i = 0; i < DROPS; i++) {
+        unsigned entry = atomic_load(&drops[i]);
+        if (!port || entry >> 8 == port) {
+            atomic_store(&drops[i], 0);
+        }
+        if (!atomic_load(&drops[i]) && free_entry < 0) {
+            free_entry = i;
+        }
+    }
+    if (port && mode != QEMU_DROP_NONE && free_entry >= 0) {
+        atomic_store(&drops[free_entry], (unsigned)port << 8 | mode);
+    }
+}
+
+// Whether the frame is a TCP segment over IPv4 that is to be dropped.
+static bool dropped(const uint8_t *frame, uint32_t length) {
+    const uint8_t *ip = frame + 14;
+    if (length < 54 || frame[12] != 0x08 || frame[13] != 0x00 || ip[9] != 6) {
+        return false;
+    }
+    unsigned ip_header = (ip[0] & 0x0Fu) * 4;
+    const uint8_t *tcp = ip + ip_header;
+    unsigned port = (unsigned)tcp[0] << 8 | tcp[1];
+    unsigned data = ((unsigned)ip[2] << 8 | ip[3]) - ip_header -
+                    (tcp[12] >> 4) * 4u;
+    for (int i = 0; i < DROPS; i++) {
+        unsigned entry = atomic_load(&drops[i]);
+        if (entry >> 8 != port) {
+            continue;
+        }
+        if ((entry & 0xFF) == QEMU_DROP_ALL) {
+            return true;
+        }
+        // Flags of 0x10 are an ACK alone.
+        if (data || tcp[13] != 0x10) {
+            return false;
+        }
+        if ((entry & 0xFF) == QEMU_DROP_SLOW &&
+            esp_timer_get_time() - passed_us[i] >= 1000000) {
+            passed_us[i] = esp_timer_get_time();
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+static esp_err_t input(esp_eth_handle_t eth, uint8_t *buffer, uint32_t length,
+                       void *netif) {
+    (void)eth;
+    if (dropped(buffer, length)) {
+        free(buffer);
+        return ESP_OK;
+    }
+    return esp_netif_receive(netif, buffer, length, NULL);
+}
 
 static void ip_event(void *arg, esp_event_base_t base, int32_t id,
                      void *data) {
@@ -47,6 +114,10 @@ esp_err_t qemu_eth_start(void) {
     esp_netif_config_t netif_cfg = ESP_NETIF_DEFAULT_ETH();
     esp_netif_t *netif = esp_netif_new(&netif_cfg);
     err = esp_netif_attach(netif, esp_eth_new_netif_glue(eth));
+    if (err == ESP_OK) {
+        // In place of the glue's, which the attach set.
+        err = esp_eth_update_input_path(eth, input, netif);
+    }
     if (err == ESP_OK) {
         err = esp_event_handler_register(IP_EVENT, IP_EVENT_ETH_GOT_IP,
                                          ip_event, NULL);

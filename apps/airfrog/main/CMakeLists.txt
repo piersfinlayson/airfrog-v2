@@ -1,4 +1,4 @@
-set(srcs main.c button.c factory_app.c leds.c serial_task.c ota.c server.c settings.c target_task.c model.c)
+set(srcs main.c button.c factory_app.c leds.c low_memory.c serial_task.c ota.c server.c settings.c target_task.c model.c)
 set(includes .)
 if(CONFIG_AIRFROG_QEMU_ETHERNET)
     list(APPEND srcs qemu_eth.c)

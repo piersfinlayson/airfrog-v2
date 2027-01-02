@@ -37,6 +37,7 @@
 #include "ext_command.h"
 #include "factory_app.h"
 #include "leds.h"
+#include "low_memory.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -46,6 +47,9 @@
 #include "ota.h"
 #include "pins.h"
 #include "proto.h"
+#if CONFIG_AIRFROG_QEMU_ETHERNET
+#include "qemu_eth.h"
+#endif
 #include "release_keys.h"
 #include "rules.h"
 #include "runtime.h"
@@ -327,6 +331,21 @@ static bool guard(httpd_req_t *req) {
     } else {
         httpd_resp_set_status(req, "421 Misdirected Request");
     }
+    httpd_resp_send(req, NULL, 0);
+    return false;
+}
+
+// Runs before every handler of web.c's. With memory very low, sends 503.
+static bool page_guard(httpd_req_t *req) {
+    bool low = very_low_memory();
+#if CONFIG_AIRFROG_QEMU_ETHERNET
+    // test/qemu_ws.py's routes fill and free the memory.
+    low = low && strncmp(req->uri, "/qemu-", 6) != 0;
+#endif
+    if (!low) {
+        return guard(req);
+    }
+    httpd_resp_set_status(req, "503 Service Unavailable");
     httpd_resp_send(req, NULL, 0);
     return false;
 }
@@ -1455,9 +1474,9 @@ static esp_err_t ws_pre_handshake(httpd_req_t *req) {
     return ESP_OK;
 }
 
-// With every session open, the connection is closed with 4004 and no session
-// is replaced. The client hasn't sent anything since the upgrade, so the
-// socket closes without a TCP reset.
+// With every session open or memory low, the connection is closed with 4004 and
+// no session is replaced. The client hasn't sent anything since the upgrade, so
+// the socket closes without a TCP reset.
 static void refuse(int fd) {
     uint8_t payload[2] = {AF_CLOSE_TOO_MANY_CONNECTIONS >> 8,
                           AF_CLOSE_TOO_MANY_CONNECTIONS & 0xFF};
@@ -1488,6 +1507,10 @@ static esp_err_t ws_post_handshake(httpd_req_t *req) {
 #endif
     size_t n;
     int64_t now = now_ms();
+    if (low_memory()) {
+        refuse(fd);
+        return ESP_OK;
+    }
     af_conn_t *conn =
         af_open(&core, session_interface(&opening), now, msg, &n);
     if (!conn) {
@@ -1660,6 +1683,15 @@ static void ping(void *arg) {
         ESP_LOGW(TAG, "Extension install timed out");
     }
     check_button(now);
+    unsigned stalled, closed;
+    low_memory_ended(&stalled, &closed);
+    if (stalled) {
+        ESP_LOGW(TAG, "Memory very low. Ended %u stalled connections",
+                 stalled);
+    }
+    if (closed) {
+        ESP_LOGW(TAG, "Memory low. Freed %u closed connections", closed);
+    }
     for (int i = 0; i < AF_MAX_SESSIONS; i++) {
         session_t *s = &sessions[i];
         if (!s->used) {
@@ -1818,6 +1850,51 @@ static esp_err_t qemu_heap_get(httpd_req_t *req) {
     return httpd_resp_send(req, out, n);
 }
 
+// test/qemu_ws.py: /qemu-free?bytes=N has low_memory.c act on N bytes of free
+// RAM, or with N 0 on the real figure.
+static esp_err_t qemu_free_get(httpd_req_t *req) {
+    char query[16] = "";
+    char value[8] = "";
+    httpd_req_get_url_query_str(req, query, sizeof(query));
+    httpd_query_key_value(query, "bytes", value, sizeof(value));
+    low_memory_pretend((size_t)atoi(value));
+    return httpd_resp_send(req, NULL, 0);
+}
+
+// test/qemu_ws.py: /qemu-download?bytes=N sends N bytes, as a response under way
+// when memory runs very low.
+static esp_err_t qemu_download_get(httpd_req_t *req) {
+    char query[24] = "";
+    char value[12] = "";
+    httpd_req_get_url_query_str(req, query, sizeof(query));
+    httpd_query_key_value(query, "bytes", value, sizeof(value));
+    esp_err_t err = ESP_OK;
+    for (size_t left = strtoul(value, NULL, 10); left && err == ESP_OK;) {
+        size_t n = page_end - page_start;
+        n = n < left ? n : left;
+        err = httpd_resp_send_chunk(req, page_start, n);
+        left -= n;
+    }
+    return err == ESP_OK ? httpd_resp_send_chunk(req, NULL, 0) : err;
+}
+
+// test/qemu_ws.py: /qemu-drop?port=N,N...&mode=M drops what the clients at
+// those ports send (qemu_drop_t). Port 0 ends every drop.
+static esp_err_t qemu_drop_get(httpd_req_t *req) {
+    char query[128] = "";
+    char ports[112] = "";
+    char mode[4] = "";
+    httpd_req_get_url_query_str(req, query, sizeof(query));
+    httpd_query_key_value(query, "port", ports, sizeof(ports));
+    httpd_query_key_value(query, "mode", mode, sizeof(mode));
+    for (char *port = ports; port;) {
+        char *next = strchr(port, ',');
+        qemu_eth_drop((uint16_t)atoi(port), (qemu_drop_t)atoi(mode));
+        port = next ? next + 1 : NULL;
+    }
+    return httpd_resp_send(req, NULL, 0);
+}
+
 // test/qemu_ws.py's test routes. /qemu-ap and /qemu-button stand in for the
 // access point and the recovery button, which QEMU doesn't have:
 // - /qemu-ap?session=1: the next WebSocket session counts as over the access
@@ -1892,6 +1969,9 @@ static const web_route_t routes[] = {
     {"/qemu-button", HTTP_GET, qemu_button_get},
     {"/qemu-leds", HTTP_GET, qemu_leds_get},
     {"/qemu-heap", HTTP_GET, qemu_heap_get},
+    {"/qemu-free", HTTP_GET, qemu_free_get},
+    {"/qemu-drop", HTTP_GET, qemu_drop_get},
+    {"/qemu-download", HTTP_GET, qemu_download_get},
 #endif
 };
 
@@ -1947,7 +2027,7 @@ esp_err_t server_start(bool recovery_boot) {
     const web_config_t cfg = {
         .routes = routes,
         .route_count = sizeof(routes) / sizeof(routes[0]),
-        .guard = guard,
+        .guard = page_guard,
         .extra_handlers = 1,
         .max_open_sockets = AF_MAX_SESSIONS + HTTP_SOCKETS,
     };
@@ -1955,6 +2035,7 @@ esp_err_t server_start(bool recovery_boot) {
     if (err != ESP_OK) {
         return err;
     }
+    low_memory_start(((httpd_config_t)HTTPD_DEFAULT_CONFIG()).server_port);
     const httpd_uri_t ws = {
         .uri = AF_WS_PATH,
         .method = HTTP_GET,
