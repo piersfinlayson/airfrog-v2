@@ -73,8 +73,9 @@ af_relay_t af_relay_picoboot_reset(const af_bus_t *bus) {
                                                           : AF_RELAY_FAILED;
 }
 
-static af_relay_t transfer(const af_bus_t *bus, bool in, uint8_t *data,
-                           size_t len) {
+// Writes len bytes from out, or reads them to in when out is NULL.
+static af_relay_t transfer(const af_bus_t *bus, const uint8_t *out,
+                           uint8_t *in, size_t len) {
     for (size_t done = 0; done < len;) {
         if (bus->cancelled(bus->ctx)) {
             return AF_RELAY_CANCELLED;
@@ -83,8 +84,8 @@ static af_relay_t transfer(const af_bus_t *bus, bool in, uint8_t *data,
         if (n > AF_DATA_CHUNK) {
             n = AF_DATA_CHUNK;
         }
-        bool ok = in ? rd(bus, AF_PTR_PB_DATA, data + done, n)
-                     : wr(bus, AF_PTR_PB_DATA, data + done, n);
+        bool ok = out ? wr(bus, AF_PTR_PB_DATA, out + done, n)
+                      : rd(bus, AF_PTR_PB_DATA, in + done, n);
         if (!ok) {
             return AF_RELAY_FAILED;
         }
@@ -118,14 +119,11 @@ static af_relay_t picoboot(const af_bus_t *bus, const uint8_t *req,
         return AF_RELAY_FAILED;
     }
     bool in = req[PB_CMD_ID] & PB_DIR_IN;
-    size_t transfer_len = af_get32(req + PB_TRANSFER_LEN);
+    size_t transfer_len =
+        in ? af_get32(req + PB_TRANSFER_LEN) : len - AF_PICOBOOT_PACKET_LEN;
     uint8_t *status = reply;
-    uint8_t *data = reply + AF_PICOBOOT_STATUS_LEN;
-    if (!in) {
-        // Writes from a copy so that the request stays unchanged.
-        memcpy(data, req + AF_PICOBOOT_PACKET_LEN, len - AF_PICOBOOT_PACKET_LEN);
-    }
-    af_relay_t r = transfer(bus, in, data, transfer_len);
+    af_relay_t r = transfer(bus, in ? NULL : req + AF_PICOBOOT_PACKET_LEN,
+                            reply + AF_PICOBOOT_STATUS_LEN, transfer_len);
     if (r != AF_RELAY_OK) {
         return r;
     }

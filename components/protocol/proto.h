@@ -33,8 +33,6 @@
 // packet and OUT data.
 #define AF_MAX_REQUEST \
     (AF_HEADER_LEN + AF_TARGET_CMD_HEAD + AF_PICOBOOT_HEAD + AF_MAX_TRANSFER)
-#define AF_MAX_REPLY \
-    (AF_HEADER_LEN + AF_PICOBOOT_STATUS_LEN + AF_MAX_TRANSFER)
 _Static_assert(AF_MAX_REQUEST >= AF_HEADER_LEN + 2u + AF_EXT_NAME_MAX +
                                      AF_MAX_TRANSFER_MIN,
                "EXT_CMD with the longest name and data fits a request");
@@ -245,6 +243,11 @@ typedef enum af_check {
 // Range checks are the target's.
 af_check_t af_target_cmd_check(uint16_t service, uint16_t op,
                                const uint8_t *f, size_t n);
+
+// The longest payload af_target_run() writes in reply to the IDENTIFY or
+// TARGET_CMD payload req[0..len) of message type type, or an ERROR's if that
+// is longer. af_receive() or af_target_cmd_check() has accepted the payload.
+size_t af_target_reply_max(uint16_t type, const uint8_t *req, size_t len);
 
 // Whether TARGET's payload report[0..len) lists the service and operation.
 bool af_target_offers(const uint8_t *report, size_t len, uint16_t service,

@@ -56,7 +56,7 @@ typedef struct af_rp2040 {
 // packet then any OUT data, as the bootrom's USB bootloader does. Connects to
 // core 0 over port with swd_connect_multidrop() when not connected. Writes the
 // reply payload, command status then any IN data, to reply, which holds
-// AF_PICOBOOT_STATUS_LEN + AF_MAX_TRANSFER bytes.
+// AF_PICOBOOT_STATUS_LEN bytes and the IN data.
 //
 // AF_RELAY_FAILED means SWD failed or a bootrom call didn't return, and the
 // next command connects and halts core 0 again. *rebooting is set when a

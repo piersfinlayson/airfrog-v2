@@ -456,6 +456,47 @@ af_check_t af_target_cmd_check(uint16_t service, uint16_t op,
     }
 }
 
+size_t af_target_reply_max(uint16_t type, const uint8_t *req, size_t len) {
+    if (type == AF_MSG_IDENTIFY) {
+        return AF_IDENTIFY_RESPONSE_HEAD +
+               2u * af_get16(req + AF_IDENTIFY_COUNT_OFFSET);
+    }
+    uint16_t op = af_get16(req + AF_TARGET_CMD_OPERATION_OFFSET);
+    const uint8_t *f = req + AF_TARGET_CMD_HEAD;
+    size_t head = AF_ERROR_HEAD;
+    uint32_t data = 0;
+    switch (af_get16(req + AF_TARGET_CMD_SERVICE_OFFSET)) {
+    case AF_SVC_SWD_MEMORY:
+        if (op == AF_OP_SWD_MEMORY_READ) {
+            data = af_get32(f + AF_SWD_READ_LENGTH_OFFSET);
+        }
+        break;
+    case AF_SVC_PICOBOOT_RP2350_SWD:
+    case AF_SVC_PICOBOOT_RP2040_SWD:
+    case AF_SVC_PICOBOOT_ORICP:
+        // An interface reset has no fields.
+        if (len >= AF_TARGET_CMD_HEAD + AF_PICOBOOT_HEAD) {
+            const uint8_t *packet = f + AF_PICOBOOT_PACKET_OFFSET;
+            head = AF_PICOBOOT_STATUS_LEN;
+            if (packet[PICOBOOT_CMD_ID] & PICOBOOT_DIR_IN) {
+                data = af_get32(packet + PICOBOOT_TRANSFER_LEN);
+            }
+        }
+        break;
+    case AF_SVC_RBCP_ORICP:
+        head = AF_RBCP_HEADER_LEN;
+        data = af_get32(f + AF_RBCP_LENGTH_OFFSET);
+        break;
+    case AF_SVC_GPIO:
+        head = AF_GPIO_GET_RESPONSE_LEN;
+        break;
+    default:
+        break;
+    }
+    // A longer transfer fails with OUT_OF_RANGE.
+    return data <= AF_MAX_TRANSFER ? head + data : head;
+}
+
 bool af_target_offers(const uint8_t *report, size_t len, uint16_t service,
                       uint16_t op) {
     if (len < AF_TARGET_HEAD + 2) {

@@ -313,7 +313,7 @@ request would have had. A failed LOGIN closes the connection instead.
 | 5 | NOT_RUNNING | The extension has no WASM module, or the module isn't running | Empty |
 | 6 | MEMORY_FAULT | A memory read or write faulted | Empty |
 | 7 | OUT_OF_RANGE | A field value in AIRFROG_CMD, TARGET_CMD or IDENTIFY is out of range, or EXT_CMD's extension isn't installed | Empty |
-| 8 | INTERNAL_ERROR | An internal error caused an AIRFROG_CMD or EXT_CMD to fail | Empty |
+| 8 | INTERNAL_ERROR | An internal error, for example too little free memory, caused an AIRFROG_CMD, EXT_CMD, TARGET_CMD or IDENTIFY to fail | Empty |
 | 9 | UPDATE_IN_PROGRESS | Another connection has an update in progress, or the running firmware is waiting for OTA_CONFIRM. See [Firmware update](#firmware-update) | Empty |
 | 10 | INSTALL_IN_PROGRESS | Another connection is installing an extension. See [Extension install](#extension-install) | Empty |
 | 11 | EXTENSION_INVALID | Wrong SHA-256, malformed header, extension metadata over 2,048 bytes, or a name that isn't 1 to 32 lowercase letters, digits and hyphens without a hyphen at either end | Empty |
@@ -1232,6 +1232,7 @@ The response is the operation's response fields.
 | The target or its firmware stops responding to Airfrog for 3 s | ERROR TRANSFER_FAILED |
 | The operation's timeout_ms expires | ERROR TRANSFER_FAILED |
 | The firmware discards the PICOBOOT command packet or RBCP frame | ERROR TRANSFER_FAILED |
+| Airfrog is out of memory | ERROR INTERNAL_ERROR |
 | Unknown operation or wrong field length | Connection closed with 4000 |
 | PICOBOOT command rejected by the target | Normal response containing PICOBOOT's status |
 

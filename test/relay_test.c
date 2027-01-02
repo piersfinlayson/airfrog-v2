@@ -70,10 +70,12 @@ static void test_picoboot_write(void) {
         req[32 + i] = (uint8_t)(i * 7);
     }
     size_t n;
-    CHECK(af_relay_picoboot(&bus, req, 32 + AF_MAX_TRANSFER, reply, &n) ==
+    // OUT data isn't written to the reply.
+    uint8_t status[AF_PICOBOOT_STATUS_LEN];
+    CHECK(af_relay_picoboot(&bus, req, 32 + AF_MAX_TRANSFER, status, &n) ==
           AF_RELAY_OK);
     CHECK(n == 16);
-    CHECK(af_get32(reply + 4) == PB_OK);
+    CHECK(af_get32(status + 4) == PB_OK);
     CHECK(memcmp(m.mem + 4096, req + 32, 4096) == 0);
 }
 

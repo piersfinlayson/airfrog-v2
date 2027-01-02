@@ -75,7 +75,7 @@ int af_find(const af_bus_t *const *buses, int n, int first);
 
 // Runs a PICOBOOT command: the command packet then any OUT data.
 // Writes the reply payload, command status then any IN data, to reply, which
-// holds AF_PICOBOOT_STATUS_LEN + AF_MAX_TRANSFER bytes. Resets the PICOBOOT
+// holds AF_PICOBOOT_STATUS_LEN bytes and the IN data. Resets the PICOBOOT
 // interface unless the result is AF_RELAY_OK.
 af_relay_t af_relay_picoboot(const af_bus_t *bus, const uint8_t *req,
                              size_t len, uint8_t *reply, size_t *reply_len);

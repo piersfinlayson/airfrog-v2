@@ -80,7 +80,7 @@ typedef struct af_job {
     uint16_t type;
     const uint8_t *req;
     size_t len;
-    // Holds AF_MAX_REPLY - AF_HEADER_LEN bytes.
+    // Holds af_target_reply_max() bytes.
     uint8_t *reply;
     // True once the client has gone.
     bool (*gone)(void *ctx);

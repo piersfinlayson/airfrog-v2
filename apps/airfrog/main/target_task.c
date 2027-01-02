@@ -331,17 +331,15 @@ void target_settings(const af_settings_t *settings) {
 }
 
 target_job_t *target_job_new(uint16_t type, const uint8_t *req, size_t len) {
-    size_t reply = AF_MAX_REPLY;
-    target_job_t *job = calloc(1, sizeof(*job) + reply + len);
+    target_job_t *job = calloc(1, sizeof(*job) + AF_HEADER_LEN +
+                                      af_target_reply_max(type, req, len));
     if (!job) {
         return NULL;
     }
     atomic_init(&job->gone, false);
     job->msg = (uint8_t *)(job + 1);
-    uint8_t *copy = job->msg + reply;
-    memcpy(copy, req, len);
     job->job.type = type;
-    job->job.req = copy;
+    job->job.req = req;
     job->job.len = len;
     job->job.reply = job->msg + AF_HEADER_LEN;
     job->job.gone = job_gone;
@@ -350,6 +348,7 @@ target_job_t *target_job_new(uint16_t type, const uint8_t *req, size_t len) {
 }
 
 void target_job_free(target_job_t *job) {
+    free(job->request);
     free(job);
 }
 

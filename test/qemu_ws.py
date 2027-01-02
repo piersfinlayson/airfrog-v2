@@ -752,6 +752,29 @@ def memory_tests():
     other.sock.close()
     log.close()
 
+    # A target command requires little more memory than its request and its
+    # response. The request is 4,156 bytes and the response 4,144.
+    c = opened(Client())
+    assert identified(c)
+    t, _ = c.request(CLAIM)
+    assert t == CLAIM
+    ram = 0x20000000
+    data = bytes((i * 7) & 0xFF for i in range(4096))
+    read = struct.pack("<IIHH", ram, 4096, 4, 0)
+    heap(6000)
+    t, p = c.target_cmd(SWD_MEMORY, 2, struct.pack("<IHH", ram, 4, 0) + data)
+    check(t == TARGET_CMD, f"a 4 KB WRITE runs when no free block has 6,000 bytes ({error_of(t, p)})")
+    t, p = c.target_cmd(SWD_MEMORY, 1, read)
+    check(t == TARGET_CMD and p == data, f"a 4 KB READ runs when no free block has 6,000 bytes ({error_of(t, p)})")
+    heap(4096)
+    t, p = c.target_cmd(SWD_MEMORY, 1, read)
+    check(error_of(t, p) == INTERNAL_ERROR,
+          f"a READ there isn't memory for fails with INTERNAL_ERROR ({error_of(t, p)})")
+    heap(0)
+    t, p = c.target_cmd(SWD_MEMORY, 1, read)
+    check(t == TARGET_CMD and p == data, "the same READ then succeeds on the same connection")
+    c.sock.close()
+
 
 def extension_tests():
     v1, meta1 = package("qemu-test-1.0.0")

@@ -204,15 +204,12 @@ static int32_t native_release(wasm_exec_env_t env) {
 // ---------------------------------------------------------------------------
 
 // A new operation with a len-byte request of message type type, or with a
-// result set without a request when type is 0. Returns NULL when the
-// allocations for it would leave Airfrog under its floor: the operation and
-// its request, and for a request the job's header, copy and reply buffer.
+// result set without a request when type is 0. Returns NULL when allocating it
+// would leave Airfrog under its floor.
 static ext_target_op_t *op_new(ext_module_t *m, uint16_t type, size_t len,
                                uint32_t claim, af_mod_fn_t done) {
-    size_t job = type ? EXT_HOST_JOB_COST + len + AF_MAX_REPLY : 0;
-    ext_target_op_t *op = ext_room(sizeof(*op) + len + job)
-                              ? calloc(1, sizeof(*op) + len)
-                              : NULL;
+    ext_target_op_t *op =
+        ext_room(sizeof(*op) + len) ? calloc(1, sizeof(*op) + len) : NULL;
     if (op) {
         op->module = m->id;
         op->done = done;
@@ -230,14 +227,21 @@ static void submit(ext_target_op_t *op) {
     if (op->job) {
         submitted++;
     } else {
-        op->error = AF_ERR_TRANSFER_FAILED;
+        op->error = AF_ERR_INTERNAL_ERROR;
         finished_add(op);
     }
 }
 
 // Starts the module's operation, or, when error isn't 0, completes it with
-// that ERROR.
+// that ERROR. Frees an operation whose job and reply would leave Airfrog under
+// its floor.
 static int32_t start(ext_module_t *m, ext_target_op_t *op, af_err_t error) {
+    if (!error &&
+        !ext_room(EXT_HOST_JOB_COST + AF_HEADER_LEN +
+                  af_target_reply_max(op->type, op->req, op->req_len))) {
+        free(op);
+        return AFX_ERR_NO_MEMORY;
+    }
     m->target_op = op;
     m->mod.ops++;
     if (error) {

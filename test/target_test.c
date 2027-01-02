@@ -241,7 +241,9 @@ static bool services_are(const uint16_t *list, size_t n) {
 }
 
 static uint8_t req[16 + AF_PICOBOOT_HEAD + AF_MAX_TRANSFER];
-static uint8_t reply[AF_MAX_REPLY];
+// The last job's, exactly af_target_reply_max() bytes, so the address sanitizer
+// finds a longer reply.
+static uint8_t *reply;
 static bool gone;
 
 static bool job_gone(void *ctx) {
@@ -249,7 +251,23 @@ static bool job_gone(void *ctx) {
     return gone;
 }
 
-// Runs a TARGET_CMD with fields[0..len) and then af_target_after().
+// Runs the job in req and then af_target_after().
+static af_job_t run_job(uint16_t type, size_t len) {
+    free(reply);
+    reply = malloc(af_target_reply_max(type, req, len));
+    af_job_t job = {
+        .type = type,
+        .req = req,
+        .len = len,
+        .reply = reply,
+        .gone = job_gone,
+    };
+    af_target_run(&t, &job);
+    af_target_after(&t);
+    return job;
+}
+
+// Runs a TARGET_CMD with fields[0..len).
 static af_job_t run(uint16_t service, uint16_t op, const uint8_t *fields,
                     size_t len) {
     af_put16(req, service);
@@ -257,16 +275,7 @@ static af_job_t run(uint16_t service, uint16_t op, const uint8_t *fields,
     if (len > 0) {
         memcpy(req + 4, fields, len);
     }
-    af_job_t job = {
-        .type = AF_MSG_TARGET_CMD,
-        .req = req,
-        .len = 4 + len,
-        .reply = reply,
-        .gone = job_gone,
-    };
-    af_target_run(&t, &job);
-    af_target_after(&t);
-    return job;
+    return run_job(AF_MSG_TARGET_CMD, 4 + len);
 }
 
 static af_job_t identify_req(uint16_t flags, const uint32_t *list,
@@ -278,16 +287,7 @@ static af_job_t identify_req(uint16_t flags, const uint32_t *list,
         af_put32(p + 4 + 4 * i, list[i]);
     }
     memcpy(req, p, 4 + 4 * count);
-    af_job_t job = {
-        .type = AF_MSG_IDENTIFY,
-        .req = req,
-        .len = 4 + 4 * count,
-        .reply = reply,
-        .gone = job_gone,
-    };
-    af_target_run(&t, &job);
-    af_target_after(&t);
-    return job;
+    return run_job(AF_MSG_IDENTIFY, 4 + 4 * count);
 }
 
 static void pin(uint8_t *p, const char *name) {

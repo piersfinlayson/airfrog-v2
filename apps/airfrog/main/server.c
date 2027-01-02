@@ -1365,28 +1365,33 @@ static void ext_cmd(session_t *s, const af_request_t *r) {
     }
 }
 
-static void target_request(session_t *s, const af_request_t *r) {
+// Returns true when the job has msg, which contains the request, and frees it.
+static bool target_request(session_t *s, const af_request_t *r, uint8_t *msg) {
     target_job_t *job = target_job_new(r->type, r->payload, r->len);
     if (!job) {
-        send_error(s, AF_ERR_TRANSFER_FAILED);
-        return;
+        send_error(s, AF_ERR_INTERNAL_ERROR);
+        return false;
     }
+    job->request = msg;
     job->session = s->id;
     job->claim = r->claim;
     s->job = job;
     if (!target_submit(job)) {
         s->job = NULL;
         target_job_free(job);
-        send_error(s, AF_ERR_TRANSFER_FAILED);
+        send_error(s, AF_ERR_INTERNAL_ERROR);
     }
+    return true;
 }
 
 // ---------------------------------------------------------------------------
 // The WebSocket
 // ---------------------------------------------------------------------------
 
-static void message(session_t *s, const uint8_t *msg, size_t len) {
+// Frees msg, or passes it to the target's job, which frees it.
+static void message(session_t *s, uint8_t *msg, size_t len) {
     af_request_t r;
+    bool kept = false;
     af_interface_t interface = session_interface(s);
     af_receive(&core, s->conn, interface, msg, len, now_ms(), &r);
     switch (r.action) {
@@ -1409,11 +1414,14 @@ static void message(session_t *s, const uint8_t *msg, size_t len) {
         command(s, &r, interface);
         break;
     case AF_ACT_TARGET_REQUEST:
-        target_request(s, &r);
+        kept = target_request(s, &r, msg);
         break;
     case AF_ACT_EXT_CMD:
         ext_cmd(s, &r);
         break;
+    }
+    if (!kept) {
+        free(msg);
     }
     check_claim();
 }
@@ -1587,6 +1595,7 @@ static esp_err_t ws_frame(httpd_req_t *req) {
             close_session(s, AF_CLOSE_PROTOCOL_ERROR);
         } else {
             message(s, buf, f.len);
+            buf = NULL;
         }
     }
     free(buf);

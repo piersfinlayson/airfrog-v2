@@ -27,6 +27,9 @@ typedef struct target_job {
     // The number of the claim the request runs under, or 0.
     uint32_t claim;
     atomic_bool gone;
+    // The block from malloc() that contains the request, freed with the job, or
+    // NULL.
+    uint8_t *request;
     // The response payload is at msg + AF_HEADER_LEN.
     uint8_t *msg;
     // The next finished job waiting for the HTTP server's task.
@@ -41,7 +44,7 @@ typedef void (*target_changed_t)(void);
 esp_err_t target_start(const af_settings_t *settings, target_done_t done,
                        target_changed_t changed);
 
-// Copies the request. Returns NULL when out of memory.
+// req stays valid until the job is freed. Returns NULL when out of memory.
 target_job_t *target_job_new(uint16_t type, const uint8_t *req, size_t len);
 void target_job_free(target_job_t *job);
 bool target_submit(target_job_t *job);

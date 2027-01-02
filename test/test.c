@@ -228,7 +228,7 @@ static void core_init(af_core_t *core, bool password) {
     }
 }
 
-static uint8_t buf[AF_MAX_REPLY];
+static uint8_t buf[AF_HEADER_LEN + AF_PICOBOOT_STATUS_LEN + AF_MAX_TRANSFER];
 static uint8_t in[AF_MAX_REQUEST + 64];
 
 // Opens a connection and returns HELLO's ns.
@@ -769,6 +769,51 @@ static void test_picoboot_lengths(void) {
                   cases[i].action);
         }
     }
+}
+
+static size_t reply_max(uint16_t service, uint16_t op, size_t len) {
+    return af_target_reply_max(AF_MSG_TARGET_CMD, cmd,
+                               target_cmd(service, op, len));
+}
+
+static void test_target_reply_max(void) {
+    // An ERROR's length, for operations whose response has no fields.
+    CHECK(reply_max(AF_SVC_RESET, AF_OP_RESET_RESET, 0) == 2);
+    CHECK(reply_max(AF_SVC_SWD_MEMORY, AF_OP_SWD_MEMORY_WRITE, 12) == 2);
+    CHECK(reply_max(AF_SVC_PICOBOOT_RP2350_SWD,
+                    AF_OP_PICOBOOT_RP2350_SWD_INTERFACE_RESET, 0) == 2);
+    CHECK(reply_max(AF_SVC_GPIO, AF_OP_GPIO_GET, 8) == 4);
+
+    // Range checks of a read's length are the target's.
+    uint32_t lengths[][2] = {{4, 4}, {4096, 4096}, {4097, 0}, {UINT32_MAX, 0}};
+    uint16_t services[][2] = {
+        {AF_SVC_PICOBOOT_RP2350_SWD, AF_OP_PICOBOOT_RP2350_SWD_COMMAND},
+        {AF_SVC_PICOBOOT_ORICP, AF_OP_PICOBOOT_ORICP_COMMAND},
+        {AF_SVC_PICOBOOT_RP2040_SWD, AF_OP_PICOBOOT_RP2040_SWD_COMMAND},
+    };
+    for (size_t i = 0; i < 4; i++) {
+        uint32_t len = lengths[i][0];
+        uint32_t data = lengths[i][1];
+        size_t n = target_cmd(AF_SVC_SWD_MEMORY, AF_OP_SWD_MEMORY_READ, 12);
+        af_put32(cmd + 8, len);
+        CHECK(af_target_reply_max(AF_MSG_TARGET_CMD, cmd, n) ==
+              (data ? 2 + data : 2));
+        n = target_cmd(AF_SVC_RBCP_ORICP, AF_OP_RBCP_ORICP_FRAME, 12);
+        af_put32(cmd + 8, len);
+        CHECK(af_target_reply_max(AF_MSG_TARGET_CMD, cmd, n) == 8 + data);
+        for (size_t s = 0; s < 3; s++) {
+            n = target_cmd(services[s][0], services[s][1], 36);
+            packet(0x84, len);
+            CHECK(af_target_reply_max(AF_MSG_TARGET_CMD, cmd, n) == 16 + data);
+            // OUT data isn't in the response.
+            packet(0x05, len);
+            CHECK(af_target_reply_max(AF_MSG_TARGET_CMD, cmd, n) == 16);
+        }
+    }
+
+    memset(cmd, 0, sizeof(cmd));
+    af_put16(cmd + 2, 3);
+    CHECK(af_target_reply_max(AF_MSG_IDENTIFY, cmd, 16) == 8);
 }
 
 static void test_claim_required(void) {
@@ -3598,6 +3643,7 @@ int main(void) {
     RUN(test_ext_cmd_lengths);
     RUN(test_target_cmd_checks);
     RUN(test_picoboot_lengths);
+    RUN(test_target_reply_max);
     RUN(test_claim_required);
     RUN(test_sessions_refused_when_full);
     RUN(test_login_deadline);

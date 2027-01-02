@@ -77,7 +77,7 @@ void af_bootrom_release(af_bootrom_t *b);
 // Runs a PICOBOOT COMMAND operation's request after its timeout_ms: the command
 // packet then any OUT data, as the bootrom's USB bootloader does. Writes the
 // reply payload, command status then any IN data, to reply, which holds
-// AF_PICOBOOT_STATUS_LEN + AF_MAX_TRANSFER bytes. Connect with
+// AF_PICOBOOT_STATUS_LEN bytes and the IN data. Connect with
 // af_bootrom_probe() first.
 //
 // AF_RELAY_FAILED means SWD failed or a bootrom call didn't return, and the

@@ -26,8 +26,7 @@ typedef enum ext_client {
 
 // Bytes reply and notify allocate to queue a message, besides the message.
 #define EXT_HOST_QUEUE_COST 32u
-// Bytes target_submit allocates for a job, besides its copy of the request
-// and its AF_MAX_REPLY-byte reply buffer.
+// Bytes target_submit allocates for a job, besides its reply.
 #define EXT_HOST_JOB_COST 128u
 
 // The HTTP server's functions the extension task calls. A client handle is
@@ -52,8 +51,9 @@ typedef struct ext_host {
     void (*status_led_set)(uint16_t mode);
     // Submits the IDENTIFY or TARGET_CMD payload req[0..len) of message type
     // type to the target's task, under the claim numbered claim or 0. When
-    // it has run, ext_rt_target_done() is called with op. Returns the job,
-    // or NULL when it can't be submitted.
+    // it has run, ext_rt_target_done() is called with op. req stays valid
+    // until the job is freed. Returns the job, or NULL when it can't be
+    // submitted.
     void *(*target_submit)(uint16_t type, const uint8_t *req, size_t len,
                            uint32_t claim, void *op);
     // Stops the job as a disconnected client's. ext_rt_target_done() is still
