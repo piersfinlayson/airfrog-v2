@@ -628,6 +628,8 @@ def run(args, directory):
             if not f.tell():
                 csv.writer(f).writerow(COLUMNS)
 
+    if args.local is None:
+        print("Downloading the latest release\n")
     try:
         release, commit, files = (local_files(args.local or local_build(args.model)) if args.local is not None
                                   else release_files(args.model))
@@ -647,6 +649,7 @@ def run(args, directory):
     if args.log:
         print(f"  Log:          {os.path.abspath(args.log)}")
 
+    print("\nStarting local WiFi scan")
     scanner = Scanner(directory)
     passed = failed = 0
     try:
