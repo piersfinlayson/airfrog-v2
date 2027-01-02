@@ -71,7 +71,8 @@ typedef struct af_found {
     // The firmware's own protocol responds, on sda.
     bool protocol;
     af_line_t sda;
-    // The board the firmware reported, or 0.
+    // The board the firmware reported, kept while the same target responds over
+    // SWD, or 0.
     uint32_t board;
 } af_found_t;
 

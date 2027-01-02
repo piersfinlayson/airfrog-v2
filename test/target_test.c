@@ -739,6 +739,49 @@ static void test_reset(void) {
     CHECK(fw_flags() == AF_TARGET_FW_FLAG_RUNNING);
 }
 
+// A target whose memory can't be accessed over SWD any more can still be reset.
+static void test_reset_hung(void) {
+    sim_reset();
+    onerom("fire-28-c");
+    sim_boot(SIM_BOOT_FLASH);
+    start(&defaults);
+    m.present = false;
+    settle();
+    CHECK(af_target_active_board(&t) == 0x108);
+
+    // A reset after which the memory can't be accessed.
+    sim.fault_addr = 0xE000ED44; // ID_PFR1
+    CHECK(run(AF_SVC_RESET, AF_OP_RESET_RESET, NULL, 0).error == 0);
+    settle();
+    CHECK(swd_bits() == (AF_TARGET_SWD_CHECKED | AF_TARGET_SWD_RESPONDED |
+                         AF_TARGET_SWD_DEBUG_ENABLED));
+    CHECK(firmware() == 0 && fw_flags() == 0);
+    const uint16_t hung[] = {1, 0, 6, 0};
+    CHECK(services_are(hung, 2));
+    CHECK(af_target_active_board(&t) == 0x108);
+    step_count = 0;
+    CHECK(run(AF_SVC_RESET, AF_OP_RESET_RESET, NULL, 0).error == 0);
+    CHECK(step_count == 2 && steps[0].line == AF_LINE_J1_4);
+    sim.fault_addr = 0;
+    settle();
+    CHECK(fw_flags() == AF_TARGET_FW_FLAG_RUNNING);
+
+    // Hung again, and then disconnected, so the next target can be another one.
+    sim.fault_addr = 0xE000ED44;
+    CHECK(run(AF_SVC_RESET, AF_OP_RESET_RESET, NULL, 0).error == 0);
+    settle();
+    CHECK(af_target_active_board(&t) == 0x108);
+    for (int i = 0; i < 2; i++) {
+        sim.disconnected = i == 0;
+        m.now += 1000;
+        af_target_poll(&t, 1000);
+        settle();
+        CHECK(!(swd_bits() & AF_TARGET_SWD_RESPONDED) == (i == 0));
+        const uint16_t unknown[] = {1, 3, 6, 0};
+        CHECK(services_are(unknown, 2) && af_target_active_board(&t) == 0);
+    }
+}
+
 static void test_reset_pins(void) {
     sim_reset();
     sim.disconnected = true;
@@ -1453,6 +1496,7 @@ int main(void) {
     RUN(test_identify);
     RUN(test_identify_overrides_swd);
     RUN(test_reset);
+    RUN(test_reset_hung);
     RUN(test_reset_pins);
     RUN(test_board_setting);
     RUN(test_gpio);

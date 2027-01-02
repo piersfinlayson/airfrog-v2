@@ -492,6 +492,12 @@ static void identify(af_target_t *t, uint16_t flags, const uint8_t *list,
     if (!(flags & AF_IDENTIFY_FLAG_NO_FIRMWARE_PROTOCOL)) {
         stage_protocol(t, &f);
     }
+    // A hung target's firmware can't always be read, and resetting it requires
+    // the board.
+    if (!f.board && (f.swd & AF_TARGET_SWD_RESPONDED) &&
+        f.targetid == t->found.targetid) {
+        f.board = t->found.board;
+    }
     bool matched = false;
     for (size_t i = 0; i < count; i++) {
         uint32_t id = af_get32(list + 4 * i);

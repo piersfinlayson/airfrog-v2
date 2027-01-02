@@ -726,6 +726,9 @@ Other bits are reserved and sent as 0.
   drives neither SWD nor I2C. TARGET's state is IDENTIFYING for this time. If
   the boot window is shorter than the target's startup time, Airfrog may try to
   identify the target before it is ready, and identification can fail.
+- With board 0, Airfrog detects the board from the target's firmware. It keeps
+  that board while the same target responds over SWD, even if it can't read the
+  firmware any more, so a client can still reset a hung target.
 - A change check is a short periodic check that the target still matches TARGET.
   If it doesn't, identification starts again.
 - A rescan is a WiFi scan while Airfrog is joined to its network. When it finds
