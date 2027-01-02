@@ -123,7 +123,7 @@ def serial_tests(serial):
     serial.send_line("@af !!!!")
     check(serial.seen("Request ignored (not base64)", start, 5), "a line that isn't base64 is discarded and logged")
     start = serial.mark()
-    t, _ = serial.command(0x7F)
+    t, _ = serial.command(0x7F, timeout=5)
     check(t is None and serial.seen("unknown command, wrong length or no install", start, 5),
           "an unknown command over serial isn't answered and is logged")
     c = connect()
@@ -218,7 +218,7 @@ def serial_tests(serial):
     check(t is None and serial.seen("unsupported message type 0x30", start, 5),
           "EXT_CMD over serial isn't answered and is logged")
     start = serial.mark()
-    t, _ = serial.command(EXT_WRITE, struct.pack("<I", 0) + image)
+    t, _ = serial.command(EXT_WRITE, struct.pack("<I", 0) + image, timeout=5)
     check(t is None and serial.seen("AIRFROG_CMD 0x19: unknown command, wrong length or no install", start, 5),
           "EXT_WRITE over serial without an install isn't answered and is logged")
 
@@ -257,7 +257,7 @@ def led_serial_tests(serial):
     for cmd, fields in ((GET_STATUS_LED, b"\0"), (SET_STATUS_LED, b"\0"), (LOCATE, b"\0"), (GET_RGB, b"\0"),
                         (SET_RGB, set_rgb_fields(RGB_CURRENT, colours, count=1))):
         start = serial.mark()
-        t, _ = serial.command(cmd, fields)
+        t, _ = serial.command(cmd, fields, timeout=5)
         check(t is None and serial.seen(f"AIRFROG_CMD 0x{cmd:02x}: unknown command, wrong length", start, 5),
               f"AIRFROG_CMD 0x{cmd:02x} of the wrong length over serial isn't answered and is logged")
 

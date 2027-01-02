@@ -95,8 +95,8 @@ class SerialClient:
             check(False, f"a serial response of type {t:#x} has RESPONSE set, counter and hmac 0")
         return t, msg[48:]
 
-    def command(self, cmd, fields=b""):
-        return self.request(AIRFROG_CMD, struct.pack("<H", cmd) + fields)
+    def command(self, cmd, fields=b"", timeout=20):
+        return self.request(AIRFROG_CMD, struct.pack("<H", cmd) + fields, timeout)
 
     def hello(self, timeout):
         deadline = time.time() + timeout

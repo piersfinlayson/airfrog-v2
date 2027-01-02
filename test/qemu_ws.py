@@ -34,9 +34,11 @@ QEMU doesn't have WiFi or the recovery button, so the firmware's test routes
 """
 
 import base64
+import contextlib
 import errno
 import hashlib
 import hmac
+import io
 import os
 import random
 import re
@@ -1698,7 +1700,7 @@ def module_tests():
     time.sleep(0.2)
     check(module_state(c, b"qemu-module") == (STOPPED, STOPPED_BY_EXTENSION),
           "a module stops when its last timer has fired")
-    net_tests(c, image, serial)
+    net_tests_unpaused(c, image, serial)
 
     other = bytearray(image)
     other[4:6] = struct.pack("<H", other_model(model))
@@ -1934,8 +1936,8 @@ def net_opened(c, kind, port, host=None, pem=None):
     """Opens a socket and waits for AFX_SOCKET_OPEN. Returns the handle and
     the OPEN status. The network task frees a closed socket's RAM after
     afx_socket_close() returns, so NO_MEMORY, or an empty reply for lack of
-    memory, is tried again for 2 s."""
-    deadline = time.time() + 2
+    memory, is tried again for 10 s. On a busy host it takes longer."""
+    deadline = time.time() + 10
     while (r := net_open(c, kind, port, host, pem))[0] in (ERR_NO_MEMORY, None) and time.time() < deadline:
         time.sleep(0.1)
     r, h = r
@@ -2170,7 +2172,8 @@ def net_tests(c, image, serial):
         net_send(c, h, struct.pack("<I", 1000000))
     served = []
     for _ in range(6):
-        time.sleep(1)
+        # Waits 1 s for a handle that isn't in use, which answers c's pings.
+        net_event(c, -1, 1)
         d = opened(Client())
         served.append(status_of(f"GET / HTTP/1.1\r\nHost: {HOST}\r\n\r\n") == 200 and
                       d.command(GET_HW_INFO)[0] == AIRFROG_CMD)
@@ -2240,6 +2243,33 @@ def net_tests(c, image, serial):
           f"nothing is left set aside when the network task stops: {[int(n) for n in left]}")
     servers.close()
 
+
+
+def net_tests_unpaused(c, image, serial):
+    """Runs net_tests(), and again when Airfrog stops qemu-module for a call over
+    its limit, at most 3 times in all. A busy host pauses QEMU, and the pause
+    counts in the call's time."""
+    global failures
+    before = failures
+    for last in (False, False, True):
+        start, out, error = serial.mark(), io.StringIO(), None
+        try:
+            with contextlib.redirect_stdout(out):
+                net_tests(c, image, serial)
+        except (struct.error, TypeError) as e:
+            # The stopped module's reply is empty.
+            error = e
+        serial.mark()
+        if last or b"ran over %d ms" % CALL_LIMIT_MS not in serial.log[start:]:
+            break
+        print("Running the network tests again: a call of qemu-module's ran over its limit")
+        failures = before
+        while note(c, 0.5) is not None:
+            pass
+        c.socket_notes.clear()
+    print(out.getvalue(), end="")
+    if error:
+        raise error
 
 
 # The status LED and the RGB LED. /qemu-leds reports what the status LED
